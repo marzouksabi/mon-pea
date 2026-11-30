@@ -38,6 +38,12 @@ jobs:
         with:
           path: .notif
           key: notif-${{ steps.slot.outputs.day }}-${{ steps.slot.outputs.slot }}
+      - name: Aperçu de la décision (pour le bilan)
+        if: steps.slot.outputs.slot == 'bilan' && steps.seen.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .notif
+          key: notif-${{ steps.slot.outputs.day }}-decision
       - name: Envoyer
         if: steps.slot.outputs.slot != 'none' && steps.seen.outputs.cache-hit != 'true'
         run: |

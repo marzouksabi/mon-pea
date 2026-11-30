@@ -37,11 +37,13 @@ async function main() {
     else if (m.f === 'fx') { if (Math.abs(x.c / Lc - 1) < 0.1) { row[code] = { o: x.o, h: x.h, l: x.l, c: x.c }; ok++; } }
     else if (x.c1 > 0 && Math.abs(x.c / x.c1 - 1) < 0.15) { const k = Lc / x.c1; row[code] = { o: x.o * k, h: x.h * k, l: x.l * k, c: x.c * k }; ok++; }
   });
-  if (last >= today) return { ok: true, titre: 'Triade', lignes: ['Cours officiels de ce soir déjà publiés : ouvre l\'appli pour les ordres.'], n: -1 };
-  if (ok < 12) return { ok: false, titre: 'Triade', lignes: ['Cours du moment indisponibles : ouvre l\'appli vers 21 h 40 pour les ordres.'], n: -1 };
+  const official = last >= today;                                     // cours officiels de ce soir déjà publiés : ordres calculés dessus
+  if (!official && ok < 12) return { ok: false, titre: 'Triade', lignes: ['Cours du moment indisponibles : ouvre l\'appli vers 21 h 40 pour les ordres.'], n: -1 };
   // séances manquantes jusqu'à aujourd'hui (jours ouvrés ; la dernière reçoit les cours du moment)
   const pend = []; for (let d = last + 1; d <= today; d++) { const w = new Date(d * DAY).getUTCDay(); if (w > 0 && w < 6) pend.push(d); }
-  const run = E.run(D, { target: VOL, band: true, cost: COST, budget: BUDGET, cap: CAP, riskFrom: 'entry', extra: pend.map((d, i) => i === pend.length - 1 ? row : null) });
+  const opts = { target: VOL, band: true, cost: COST, budget: BUDGET, cap: CAP, riskFrom: 'entry' };
+  if (!official) opts.extra = pend.map((d, i) => i === pend.length - 1 ? row : null);
+  const run = E.run(D, opts);
   const hkd = (q['FX_IDC:USDHKD'] && q['FX_IDC:USDHKD'].c) || 7.8;
   const vpl = (code, t) => { const c = run.C[IX[code]][t], ct = CT[code], m = MK[code]; if (m.f === 'fx') return m.base ? ct : ct * c; if (m.f === 'met') return ct * c;
     const fx = { USD: 1, EUR: run.C[IX.EURUSD][t], GBP: run.C[IX.GBPUSD][t], AUD: run.C[IX.AUDUSD][t], JPY: 1 / run.C[IX.USDJPY][t], HKD: 1 / hkd }[m.cur]; return ct * c * fx; };
@@ -72,17 +74,20 @@ async function main() {
   });
   list.sort((x, y) => rank[x.type] - rank[y.type] || ORDER.indexOf(x.code) - ORDER.indexOf(y.code));
   const moves = list.filter(o => o.type === 'stop'), sigs = list.filter(o => o.type !== 'stop');
+  const items = [];
   sigs.forEach(o => {
-    const d = roundStep(Math.abs(Math.abs(o.a) - Math.abs(o.b))), sl = o.a ? ' · S/L ' + stop(o.j) : '';
+    const d = roundStep(Math.abs(Math.abs(o.a) - Math.abs(o.b))), sl = o.a ? ' · S/L ' + stop(o.j) : '', n0 = lines.length;
     if (o.type === 'open') lines.push((o.a > 0 ? 'Acheter ' : 'Vendre ') + lotTxt(o.a) + ' ' + o.code + sl);
     else if (o.type === 'close') lines.push('Fermer ' + o.code + ' (' + lotTxt(o.b) + ' lot)');
     else if (o.type === 'flip') lines.push('Retourner ' + o.code + ' : fermer ' + lotTxt(o.b) + ', puis ' + (o.a > 0 ? 'acheter ' : 'vendre ') + lotTxt(o.a) + sl);
     else if (o.type === 'add') lines.push((o.a > 0 ? 'Acheter ' : 'Vendre ') + lotTxt(d) + ' ' + o.code + ' de plus (→ ' + lotTxt(o.a) + ')' + sl);
     else lines.push('Alléger ' + o.code + ' de ' + lotTxt(d) + ' (reste ' + lotTxt(o.a) + ')' + sl);
+    items.push({ code: o.code, key: o.type + ' ' + lotTxt(o.b) + '>' + lotTxt(o.a), ligne: lines[n0] });
   });
+  moves.forEach(o => items.push({ code: o.code, key: 'stop ' + lotTxt(o.a), ligne: 'Stop ' + o.code + ' → ' + stop(o.j) }));
   if (moves.length) lines.push(moves.length > 3 ? moves.length + ' stops à déplacer (' + moves.map(o => o.code).join(', ') + ')' : moves.map(o => 'Stop ' + o.code + ' → ' + stop(o.j)).join(' ; '));
   const rev = run.isRevision(t), n = list.length;
-  return { ok: true, n, revision: rev, titre: n ? 'Triade · ' + (sigs.length ? sigs.length + ' ordre' + (sigs.length > 1 ? 's' : '') : '') + (sigs.length && moves.length ? ' + ' : '') + (moves.length ? moves.length + ' stop' + (moves.length > 1 ? 's' : '') : '') : 'Triade · aucun ordre',
-    lignes: n ? lines.concat(['Aperçu au cours du moment : confirme dans l\'appli à partir de 21 h 40.']) : ['Rien à faire ce soir : les positions restent en place.'] };
+  return { ok: true, n, revision: rev, officiel: official, items, ordres: sigs.length, stops: moves.length, titre: n ? 'Triade · ' + (sigs.length ? sigs.length + ' ordre' + (sigs.length > 1 ? 's' : '') : '') + (sigs.length && moves.length ? ' + ' : '') + (moves.length ? moves.length + ' stop' + (moves.length > 1 ? 's' : '') : '') : 'Triade · aucun ordre',
+    lignes: n ? lines.concat(['Au cours du moment (différé de 10 à 15 min) : vérifie dans l\'appli juste avant la clôture.']) : ['Rien à faire ce soir : les positions restent en place.'] };
 }
 main().then(o => process.stdout.write(JSON.stringify(o))).catch(e => { process.stdout.write(JSON.stringify({ ok: false, titre: 'Triade', lignes: ['Ordres non calculés (' + String(e.message || e).slice(0, 80) + ') : ouvre l\'appli.'], n: -1 })); });

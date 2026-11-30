@@ -1,7 +1,7 @@
 """Notifications du soir de l'application Repli (Web Push), envoyées par GitHub Actions.
 
 Deux moments par jour de Bourse à New York :
-  - « decision » : de 35 à 3 minutes avant la fin de journée. Verdict de chaque indice avec le prix du moment.
+  - « decision » : de 20 à 3 minutes avant la fin de journée. Verdict de chaque indice avec le prix du moment.
     Envoyée tous les jours de Bourse, même quand il n'y a rien à faire.
   - « bilan »    : de 15 minutes à 2 h 30 après la fin de journée. Ce que la règle a fait à la clôture
     (entrée, sortie) ; envoyée seulement s'il s'est passé quelque chose.
@@ -93,7 +93,7 @@ def slot_now():
     if now.weekday() >= 5 or day.isoformat() in HOLIDAYS:
         return 'none', day
     c = close_time(day)
-    if c - dt.timedelta(minutes=35) <= now < c - dt.timedelta(minutes=3):
+    if c - dt.timedelta(minutes=20) <= now < c - dt.timedelta(minutes=3):   # même fenêtre que les ordres définitifs de Triade
         return 'decision', day
     if c + dt.timedelta(minutes=15) <= now < c + dt.timedelta(minutes=150):
         return 'bilan', day
@@ -193,6 +193,7 @@ def bilan(day):
         days, c = history(k, day)
         if days[-1] != day:
             print(f'{name} : clôture du jour pas encore disponible')
+            lines.append(f'{name} : clôture pas encore publiée, vérifie dans l\'appli.')
             continue
         before, after = analyze(c[:-1]), analyze(c)
         last = len(c) - 1
@@ -201,21 +202,61 @@ def bilan(day):
             lines.append(f'{name} : la règle est SORTIE à {fr(c[-1])} (entrée {fr(c[i])}, {pct(c[-1] / c[i] - 1)} sur l\'indice). Ferme le trade et note la sortie dans le Journal.')
         elif after['mode'] == 'pos' and after['open'] == last:
             lines.append(f'{name} : la règle est ENTRÉE à {fr(c[-1])}. Note l\'entrée dans le Journal.')
+        elif after['mode'] == 'pos':
+            lines.append(f'{name} : trade gardé (clôture {fr(c[-1])}).')
+        else:
+            lines.append(f'{name} : ni entrée ni sortie (clôture {fr(c[-1])}).')
     return lines
 
 
-def triade_lines():
-    """Ordres du soir de Triade (scripts/triade_soir.js, même calcul que l'appli), en quelques lignes."""
+APERCU = ROOT / '.notif' / 'triade-apercu.json'      # ordres de l'aperçu de 21 h 30, gardés pour le bilan (cache GitHub)
+
+
+def triade_run():
+    """Ordres du soir de Triade (scripts/triade_soir.js, même calcul que l'appli)."""
     import subprocess
     try:
         out = subprocess.run(['node', str(ROOT / 'scripts' / 'triade_soir.js')], capture_output=True, text=True, timeout=120).stdout
-        o = json.loads(out)
+        return json.loads(out)
     except Exception as e:  # noqa: BLE001
-        return 'Triade', [f'Ordres non calculés ({str(e)[:60]}) : ouvre l\'appli vers 21 h 40.']
+        return {'ok': False, 'titre': 'Triade', 'lignes': [f'Ordres non calculés ({str(e)[:60]}) : ouvre l\'appli.'], 'n': -1}
+
+
+def triade_lines():
+    o = triade_run()
+    if o.get('ok') and 'items' in o:
+        APERCU.parent.mkdir(exist_ok=True)
+        APERCU.write_text(json.dumps(o['items'], ensure_ascii=False), encoding='utf8')
     lines = o.get('lignes') or []
     if len(lines) > 8:                                   # une notification reste courte : le détail est dans l'appli
         lines = lines[:6] + [f'… et {len(lines) - 7} autre(s) dans l\'appli', lines[-1]]
     return o.get('titre') or 'Triade', lines
+
+
+def triade_bilan():
+    """Ordres de Triade à la clôture, comparés à l'aperçu de 21 h 30."""
+    o = triade_run()
+    if not o.get('ok') or 'items' not in o:
+        return o.get('lignes') or ['Triade : ordres non recalculés, vérifie dans l\'appli.']
+    now = o['items']
+    count = (f"{o['ordres']} ordre{'s' if o['ordres'] > 1 else ''}" if o['ordres'] else '') + (' + ' if o['ordres'] and o['stops'] else '') + \
+            (f"{o['stops']} stop{'s' if o['stops'] > 1 else ''}" if o['stops'] else '')
+    try:
+        before = json.loads(APERCU.read_text(encoding='utf8'))
+    except Exception:  # noqa: BLE001
+        before = None
+    if not now and (before is None or not before):
+        return ['Triade : aucun ordre ce soir, rien à faire.']
+    if before is None:
+        return [f'Triade : {count} à la clôture (pas d\'aperçu à comparer) :'] + ['· ' + x['ligne'] for x in now[:6]] + (['· … détail dans l\'appli'] if len(now) > 6 else [])
+    b = {x['code']: x for x in before}
+    a = {x['code']: x for x in now}
+    diff = [a[c]['ligne'] + ' (changé)' for c in a if c not in b or b[c]['key'] != a[c]['key']] + \
+           [f"{c} : plus d'ordre à la clôture (l'aperçu disait « {b[c]['ligne'].split(' · ')[0]} »)" for c in b if c not in a]
+    if not diff:
+        return [f'Triade : clôture confirmée, mêmes ordres que l\'aperçu ({count or "aucun ordre"}).' + (' Pense à les cocher.' if now else '')]
+    return [f'Triade : {len(diff)} changement{"s" if len(diff) > 1 else ""} depuis l\'aperçu. Ordres de la clôture : {count or "aucun"}.'] + \
+           ['· ' + x for x in diff[:6]] + (['· … détail dans l\'appli'] if len(diff) > 6 else []) + ['Vérifie dans l\'appli et corrige sur MT5 avant 23 h si besoin.']
 
 
 def send(title, lines, url='./repli/', tag='repli-soir'):
@@ -251,12 +292,8 @@ def main():
         t_title, t_lines = triade_lines()
         send(f'Ce soir, avant {cl:%H h %M}' + (' (test)' if FORCE else ''),
              [t_title + ' :'] + ['· ' + x for x in t_lines] + ['Repli :'] + ['· ' + x for x in decision(day)], url='./triade/', tag='soir')
-    elif which == 'bilan':
-        lines = bilan(day)
-        if lines:
-            send('Repli · bilan de la clôture', lines)
-        else:
-            print('Ni entrée ni sortie ce soir : pas de notification de bilan.')
+    elif which == 'bilan':                               # tous les soirs : confirmation brève de la soirée
+        send('Bilan de la soirée' + (' (test)' if FORCE else ''), triade_bilan() + ['Repli :'] + ['· ' + x for x in bilan(day)], url='./triade/', tag='bilan')
     else:
         print('Hors des moments de notification.')
     _ = decide

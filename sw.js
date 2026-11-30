@@ -23,7 +23,7 @@ self.addEventListener('fetch', function (e) {
 });
 
 
-/* Notifications du soir de Triade et Repli (envoyées par GitHub Actions vers 21 h 30) */
+/* Notifications du soir de Triade et Repli (envoyées par GitHub Actions vers 21 h 40 et 22 h 20) */
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : '' }; }
