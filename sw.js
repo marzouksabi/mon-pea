@@ -23,19 +23,21 @@ self.addEventListener('fetch', function (e) {
 });
 
 
-/* Notifications de l'application Repli (envoyées par GitHub Actions vers 21 h 30) */
+/* Notifications du soir de Triade et Repli (envoyées par GitHub Actions vers 21 h 30) */
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? e.data.text() : '' }; }
+  var app = /triade/.test(d.url || '') ? 'triade' : 'repli';
   e.waitUntil(self.registration.showNotification(d.title || 'Repli', {
-    body: d.body || '', icon: 'repli/icons/icon-192.png', badge: 'repli/icons/icon-192.png', tag: 'repli-soir', data: { url: d.url || './repli/' }
+    body: d.body || '', icon: app + '/icons/icon-192.png', badge: app + '/icons/icon-192.png', tag: d.tag || 'repli-soir', data: { url: d.url || './repli/' }
   }));
 });
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   var url = new URL((e.notification.data && e.notification.data.url) || './repli/', self.registration.scope).href;
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (ws) {
-    for (var i = 0; i < ws.length; i++) if (ws[i].url.indexOf('/repli/') >= 0 && 'focus' in ws[i]) return ws[i].focus();
+    var dir = /\/triade\//.test(url) ? '/triade/' : '/repli/';
+    for (var i = 0; i < ws.length; i++) if (ws[i].url.indexOf(dir) >= 0 && 'focus' in ws[i]) return ws[i].focus();
     return clients.openWindow(url);
   }));
 });

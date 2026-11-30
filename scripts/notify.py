@@ -204,8 +204,22 @@ def bilan(day):
     return lines
 
 
-def send(title, lines):
-    payload = {'title': title, 'body': '\n'.join(lines), 'url': './repli/'}
+def triade_lines():
+    """Ordres du soir de Triade (scripts/triade_soir.js, même calcul que l'appli), en quelques lignes."""
+    import subprocess
+    try:
+        out = subprocess.run(['node', str(ROOT / 'scripts' / 'triade_soir.js')], capture_output=True, text=True, timeout=120).stdout
+        o = json.loads(out)
+    except Exception as e:  # noqa: BLE001
+        return 'Triade', [f'Ordres non calculés ({str(e)[:60]}) : ouvre l\'appli vers 21 h 40.']
+    lines = o.get('lignes') or []
+    if len(lines) > 8:                                   # une notification reste courte : le détail est dans l'appli
+        lines = lines[:6] + [f'… et {len(lines) - 7} autre(s) dans l\'appli', lines[-1]]
+    return o.get('titre') or 'Triade', lines
+
+
+def send(title, lines, url='./repli/', tag='repli-soir'):
+    payload = {'title': title, 'body': '\n'.join(lines), 'url': url, 'tag': tag}
     print(json.dumps(payload, ensure_ascii=False, indent=1))
     key, subs = os.environ.get('VAPID_PRIVATE', '').strip(), os.environ.get('PUSH_SUBS', '').strip()
     if not key or not subs:
@@ -232,8 +246,11 @@ def main():
     which = sys.argv[sys.argv.index('--send') + 1] if '--send' in sys.argv else slot_now()[0]
     day = dt.datetime.now(NY).date()
     decide = (close_time(day).astimezone(PARIS) - dt.timedelta(minutes=10)).strftime('%H h %M')
-    if which == 'decision':
-        send(f'Repli · décision avant {close_time(day).astimezone(PARIS):%H h %M}' + (' (test)' if FORCE else ''), decision(day))
+    if which == 'decision':                              # une seule notification : Triade (ordres du soir) puis Repli
+        cl = close_time(day).astimezone(PARIS)
+        t_title, t_lines = triade_lines()
+        send(f'Ce soir, avant {cl:%H h %M}' + (' (test)' if FORCE else ''),
+             [t_title + ' :'] + ['· ' + x for x in t_lines] + ['Repli :'] + ['· ' + x for x in decision(day)], url='./triade/', tag='soir')
     elif which == 'bilan':
         lines = bilan(day)
         if lines:
