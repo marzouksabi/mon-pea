@@ -86,10 +86,10 @@ def close_time(day):
 def slot_now():
     now = dt.datetime.now(NY)
     day = now.date()
-    if os.environ.get('MOMENT') in ('decision', 'bilan'):
-        return os.environ['MOMENT'], day
-    if FORCE:
-        return 'decision', day
+    if FORCE:                                            # test manuel : envoi tout de suite, du message demandé
+        m = os.environ.get('MOMENT', '').strip().lower()
+        return (m if m in ('decision', 'bilan') else 'decision'), day
+    # sans test, c'est l'heure qui décide, quoi que demande le déclencheur (cron-job.org envoie aussi « moment »)
     if now.weekday() >= 5 or day.isoformat() in HOLIDAYS:
         return 'none', day
     c = close_time(day)
