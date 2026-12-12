@@ -119,9 +119,9 @@
   ORDER.forEach(function (c) { if (!(cfg.ct[c] > 0)) cfg.ct[c] = DEF_CT[c]; });
   var fee = function () { return Math.round(PRICE[cfg.size] * (cfg.swap ? 1.1 : 1) * 100) / 100; };
   var BUDGET = 0.0285, CAP = 0.029, LIMIT = 0.03, TRIM = 0.0297, COST = 0.00015;
-  /* étape du compte : pendant le challenge, volatilité visée 8 % (9e lot du labo) ; sur le compte financé, réglage choisi (6 % ou 4 %) */
+  /* étape du compte : pendant le challenge, volatilité visée 10 % (11e lot du labo, 12 déc. 2026 ; 8 % avant) ; sur le compte financé, réglage choisi (6 % ou 4 %) */
   if (cfg.phase !== 'finance') cfg.phase = 'challenge';
-  var CH_VOL = 0.08;
+  var CH_VOL = 0.10;
   var curVol = function () { return cfg.phase === 'challenge' ? CH_VOL : cfg.vol; };
   var engineOpts = function (v) { return { target: v || curVol(), band: true, cost: COST, budget: BUDGET, cap: CAP, riskFrom: 'entry' }; };
   function getRun(v) { S.runs = S.runs || {}; if (!S.runs[v]) S.runs[v] = E.run(S.D, engineOpts(v)); return S.runs[v]; }
@@ -418,7 +418,7 @@
       big = 'Pas de séance aujourd\'hui';
       sub = 'Prochaine séance : ' + longDay(m.next) + ', ordres à passer avant ' + hm(closeUTC(m.next)) + '. Ci-dessous, les ordres du dernier soir (' + longDay(day) + ') : vérifiez qu\'ils ont bien été passés.';
     }
-    chips.unshift('<span class="chip">' + ico(cfg.phase === 'challenge' ? 'flag' : 'check') + (cfg.phase === 'challenge' ? 'Challenge · volatilité 8 %' : 'Compte financé · volatilité ' + upct(cfg.vol, 0)) + '</span>');
+    chips.unshift('<span class="chip">' + ico(cfg.phase === 'challenge' ? 'flag' : 'check') + (cfg.phase === 'challenge' ? 'Challenge · volatilité ' + upct(CH_VOL, 0) : 'Compte financé · volatilité ' + upct(cfg.vol, 0)) + '</span>');
     if (rev) chips.push('<span class="chip">' + ico('sync') + 'Soir de révision : tous les stops replacés</span>');
     else chips.push('<span class="chip">' + ico('sync') + 'Révision ' + (nr.k === 1 ? 'au prochain soir' : 'dans ' + nr.k + ' séances') + ' (' + shortDay(nr.day) + ')</span>');
     if (m.late) chips.push('<span class="chip">' + ico('alert') + 'Cours officiels en retard</span>');
@@ -594,7 +594,7 @@
     var key = cfg.size + '|' + cfg.swap + '|' + cfg.vol + '|' + curVol();
     if (S.bil && S.bil.key === key) return S.bil;
     var run = getRun(cfg.vol), ENG = getRun(curVol()), CHR = getRun(CH_VOL), ch = { r: CHR.R, rl: CHR.RL }, days = S.D.days, n = days.length, R = run.R, RL = run.RL, first = days.findIndex(function (d) { return yearOf(d) >= 2012; });
-    var years = {}, months = {};                                      // moteur de l'étape en cours (8 % pendant le challenge), comme Ce soir, Positions et Trades
+    var years = {}, months = {};                                      // moteur de l'étape en cours (10 % pendant le challenge), comme Ce soir, Positions et Trades
     for (var t = first; t < n; t++) {
       var y = yearOf(days[t]), mo = new Date(days[t] * DAY).getUTCMonth();
       years[y] = (years[y] || 0) + ENG.R[t]; months[y + '-' + mo] = (months[y + '-' + mo] || 0) + ENG.R[t];
@@ -728,7 +728,7 @@
       '<li>Règle des 3 % respectée chaque soir : stops placés pour que la perte possible de toutes les positions, mesurée depuis le prix d\'entrée, reste sous 2,9 % du compte. Taille gardée entre deux recalages du stop.</li>' +
       '<li>Frais : 0,015 % de chaque montant échangé, plus 0,02 % sur chaque stop touché. Pas de frais de nuit (option Swap-Free). Arrondi des lots non compté.</li>' +
       '<li>Compte Stellar 1-Step : challenge à +10 % en 2 jours de trading au moins, puis compte financé qui repart du solde de départ. Perte du jour limitée à 3 % et perte maximale à 6 % sous le solde de départ (fixe), vérifiées au plus bas de chaque journée. Retrait tous les 5 jours de bourse, 80 % des gains, prix du challenge remboursé au 3e retrait. Compte cramé : nouveau challenge acheté ' + usd(fee(), 2) + '. Compte désactivé après 60 jours sans trade : dans l\'historique depuis 2003, le moteur n\'est jamais resté plus de 49 jours sans ouverture ni renfort (22 jours pendant le challenge).</li>' +
-      '<li>Pendant le challenge, le moteur vise 8 % de volatilité au lieu de ' + upct(cfg.vol, 0) + ' (9e lot du labo : challenge réussi en 8 à 11 mois au lieu de 14 à 17, valeur médiane sur 4 ans +28 à +38 %, mais plus de challenges ratés). Les stops et le plafond de 2,9 % restent appliqués partout.</li>' +
+      '<li>Pendant le challenge, le moteur vise ' + upct(CH_VOL, 0) + ' de volatilité au lieu de ' + upct(cfg.vol, 0) + ' (11e lot du labo : challenge réussi en 8 à 11 mois en médiane, contre 10 à 13 à 8 % et 14 à 17 à 6 % ; valeur médiane sur 4 ans +5 à +14 % par rapport à 8 %, mais environ un demi-compte cramé de plus en 4 ans). L\'onglet Simuler permet de comparer 8 % et 10 %. Les stops et le plafond de 2,9 % restent appliqués partout.</li>' +
       '<li>Le laboratoire (2009-2026) avait oublié les frais de rééquilibrage et laissait le risque dépasser 3 % un soir sur trois : l\'appli corrige les deux, ses chiffres sont donc plus bas et plus réalistes.</li>' +
       '<li>Résultats passés simulés : ils ne garantissent rien pour l\'avenir. Je ne suis pas conseiller financier.</li></ul>';
   }
@@ -770,7 +770,7 @@
         '<p><span>Tous les départs de l\'année (un par semaine)</span>' + Math.round(c.ok / N * 100) + ' % réussis, ' + Math.round(c.ko / N * 100) + ' % ratés' + (c.on ? ', ' + c.on + ' en cours' : '') + '</p>' +
         '<div class="cbar"><i class="ok" style="width:' + (c.ok / N * 100).toFixed(1) + '%"></i><i class="ko" style="width:' + (c.ko / N * 100).toFixed(1) + '%"></i><i class="on" style="width:' + (c.on / N * 100).toFixed(1) + '%"></i></div></div>';
     }).join('');
-    $('b-chal').innerHTML = '<div class="card-head"><h2>Les challenges année par année</h2><span class="small">1-Step ' + nf(cfg.size / 1000) + 'k, challenge à 8 % puis compte financé à ' + upct(cfg.vol, 0) + '</span></div>' +
+    $('b-chal').innerHTML = '<div class="card-head"><h2>Les challenges année par année</h2><span class="small">1-Step ' + nf(cfg.size / 1000) + 'k, challenge à ' + upct(CH_VOL, 0) + ' puis compte financé à ' + upct(cfg.vol, 0) + '</span></div>' +
       '<div class="chys">' + cards + '</div>' +
       '<div class="legend"><span><i class="dot" style="background:var(--good)"></i>réussis</span><span><i class="dot" style="background:var(--crit)"></i>ratés</span><span><i class="dot" style="background:var(--ink-3)"></i>encore en cours</span></div>' +
       '<p class="muted">Un challenge raté est racheté aussitôt : « Compte financé obtenu » compte tous les challenges payés jusque-là. Les années se suivent par vagues : un challenge commencé dans une année agitée rate souvent, un challenge commencé en année calme réussit presque toujours.</p>';
@@ -986,7 +986,7 @@
     var stops = closed.filter(function (tr) { return tr.why === 'stop'; }).length;
     var when = function (tr) { return tr.code + ' · ' + shortDay(days[tr.t0]) + ' ' + yearOf(days[tr.t0]); };
     var label = Y === -1 ? 'depuis 2012' : 'ouverts en ' + Y;
-    $('t-sum').innerHTML = '<div class="card-head"><h2>' + L.length + ' trade' + (L.length > 1 ? 's' : '') + ' ' + label + '</h2><span class="small">moteur ' + (cfg.phase === 'challenge' ? 'du challenge (8 %)' : 'du compte financé (' + upct(cfg.vol, 0) + ')') + ', en lots pour ' + nf(size) + ' $, frais estimés compris</span></div>' +
+    $('t-sum').innerHTML = '<div class="card-head"><h2>' + L.length + ' trade' + (L.length > 1 ? 's' : '') + ' ' + label + '</h2><span class="small">moteur ' + (cfg.phase === 'challenge' ? 'du challenge (' + upct(CH_VOL, 0) + ')' : 'du compte financé (' + upct(cfg.vol, 0) + ')') + ', en lots pour ' + nf(size) + ' $, frais estimés compris</span></div>' +
       (skipped ? '<p class="muted" style="margin:-4px 0 10px">' + skipped + ' autre' + (skipped > 1 ? 's' : '') + ' trade' + (skipped > 1 ? 's' : '') + ' du moteur, trop petit' + (skipped > 1 ? 's' : '') + ' pour un compte de ' + nf(size) + ' $, ne ' + (skipped > 1 ? 'sont' : 'est') + ' pas compté' + (skipped > 1 ? 's' : '') + ' (visible' + (skipped > 1 ? 's' : '') + ' dans la liste).</p>' : '') +
       '<div class="stat4 q6">' +
       '<div><span>Résultat total</span><b class="' + (sum(L) >= 0 ? 'pos' : 'neg') + '">' + sUsd(sum(L)) + '</b><small>' + pct(sum(L) / size) + ' du compte</small></div>' +
@@ -1023,10 +1023,10 @@
     var yrs = [1, 2, 3, 5, 10];
     $('m-presets').innerHTML = '<span>Acheté il y a</span>' + yrs.map(function (y) { return '<button type="button" data-mago="' + y + '">' + y + ' an' + (y > 1 ? 's' : '') + '</button>'; }).join('') +
       '<button type="button" data-mago="2020">janv. 2020</button><button type="button" data-mago="2022">janv. 2022</button>';
-    ['m-size', 'm-start', 'm-end', 'm-every', 'm-vol', 'm-swap'].forEach(function (id) {
+    ['m-size', 'm-start', 'm-end', 'm-every', 'm-ch', 'm-vol', 'm-swap'].forEach(function (id) {
       $(id).addEventListener('change', function () {
         var M = S.sim;
-        M.size = +$('m-size').value; M.start = $('m-start').value || M.start; M.end = $('m-end').value; M.every = +$('m-every').value; M.vol = +$('m-vol').value; M.swap = $('m-swap').checked;
+        M.size = +$('m-size').value; M.start = $('m-start').value || M.start; M.end = $('m-end').value; M.every = +$('m-every').value; M.vol = +$('m-vol').value; M.ch = +$('m-ch').value; M.swap = $('m-swap').checked;
         store.set('simu', M); S.smax = 40; renderSimu();
       });
     });
@@ -1041,10 +1041,11 @@
   }
   function renderSimu() {
     simuSetup();
-    var M = S.sim || (S.sim = store.get('simu', null) || { size: cfg.size, swap: cfg.swap, start: '2020-01-02', end: '', every: 5, vol: cfg.vol });
+    var M = S.sim || (S.sim = store.get('simu', null) || { size: cfg.size, swap: cfg.swap, start: '2020-01-02', end: '', every: 5, vol: cfg.vol, ch: CH_VOL });
     if (!PRICE[M.size]) M.size = 50000;
+    if (M.ch !== 0.08 && M.ch !== 0.10) M.ch = CH_VOL;
     var days = S.D.days, n = days.length, firstI = days.findIndex(function (d) { return yearOf(d) >= 2012; });
-    $('m-size').value = String(M.size); $('m-start').value = M.start; $('m-end').value = M.end || ds(days[n - 1]); $('m-every').value = String(M.every); $('m-vol').value = String(M.vol); $('m-swap').checked = !!M.swap;
+    $('m-size').value = String(M.size); $('m-start').value = M.start; $('m-end').value = M.end || ds(days[n - 1]); $('m-every').value = String(M.every); $('m-vol').value = String(M.vol); $('m-ch').value = M.ch.toFixed(2); $('m-swap').checked = !!M.swap;
     var i0 = Math.max(firstI, days.findIndex(function (d) { return d >= dn(M.start); })), i1 = n - 1;
     if (M.end) { var k = days.length - 1; while (k > 0 && days[k] > dn(M.end)) k--; i1 = k; }
     if (i0 < 0 || i1 - i0 < 5) {
@@ -1052,7 +1053,7 @@
       ['m-curve', 'm-cash', 'm-stats', 'm-years', 'm-journey', 'm-trades'].forEach(function (id) { $(id).innerHTML = ''; });
       return;
     }
-    var size = M.size, price = simuPrice(M), F = getRun(M.vol), C = getRun(CH_VOL), never = M.every === 0;
+    var size = M.size, price = simuPrice(M), F = getRun(M.vol), C = getRun(M.ch), never = M.every === 0;
     var sim = E.onestep(F.R, F.RL, i0, i1, size, price, never, 0, { r: C.R, rl: C.RL }, M.every || 5);
     var fin = sim.net + (never ? sim.rest : 0), acc = sim.account, len = i1 - i0, months = len / 21;
     var xd = days.slice(i0 + 1, i1 + 1), ev = sim.events;
@@ -1135,7 +1136,7 @@
     $('m-trades').innerHTML = '<div class="card-head"><h2>Les trades de la période</h2><span class="small">' + taken.length + ' trades · ' + (closed.length ? Math.round(win / closed.length * 100) : 0) + ' % gagnants · ' + sUsd(tot) + (L.length > taken.length ? ' · ' + (L.length - taken.length) + ' trop petits non comptés' : '') + '</span></div>' +
       (L.length ? '<div class="trs">' + L.slice(0, mx).map(function (o) { return tradeRow(o.tr, o.run, size, o.tag); }).join('') + '</div>' +
         (L.length > mx ? '<button class="more-btn" data-smore>Afficher ' + Math.min(40, L.length - mx) + ' trades de plus (' + (L.length - mx) + ' restants)</button>' : '') : '<div class="empty">' + ico('flat') + 'Aucun trade.</div>') +
-      '<p class="muted">Chaque trade est celui du moteur de l\'étape où il a été ouvert (challenge à 8 %, compte financé à ' + upct(M.vol, 0) + '). Au passage d\'un compte à l\'autre, le nouveau compte démarre vide : les montants y sont approximatifs.</p>';
+      '<p class="muted">Chaque trade est celui du moteur de l\'étape où il a été ouvert (challenge à ' + upct(M.ch, 0) + ', compte financé à ' + upct(M.vol, 0) + '). Au passage d\'un compte à l\'autre, le nouveau compte démarre vide : les montants y sont approximatifs.</p>';
   }
   /* courbe du solde : fond coloré pendant les challenges, objectif, seuil, retraits et comptes cramés */
   function simuChart(el, xd, sim, size, i0) {
@@ -1403,7 +1404,7 @@
       ['var(--e1)', 'Repli', 'Sur le S&P 500 et le Nasdaq-100 : achat après une forte baisse de deux jours quand l\'indice reste au-dessus de sa moyenne de 200 jours, revente au premier rebond (10 séances au plus). Taille dosée selon l\'agitation du marché.'],
       ['var(--e2)', 'Tendance', 'Sur 18 marchés (indices, devises, or, argent) : à l\'achat si le marché a monté sur 12 mois, à la vente s\'il a baissé. Révisé une séance sur cinq, chaque marché pesant selon sa propre agitation.'],
       ['var(--e3)', 'Indices', 'S&P 500 et Nasdaq-100 tenus quand ils sont au-dessus de leur moyenne de 200 jours, d\'autant moins que le marché est agité.'],
-      ['var(--accent)', 'Combinaison et règle des 3 %', 'Les trois moteurs pèsent à risque égal pour viser ' + upct(cfg.vol, 0) + ' de volatilité par an sur le compte financé, 8 % pendant le challenge pour le réussir plus vite. Chaque position a un stop ; ensemble, les stops ne peuvent pas coûter plus de 2,9 % du compte, pertes en cours comprises (règle FundedNext : 3 % au plus à tout moment).']
+      ['var(--accent)', 'Combinaison et règle des 3 %', 'Les trois moteurs pèsent à risque égal pour viser ' + upct(cfg.vol, 0) + ' de volatilité par an sur le compte financé, ' + upct(CH_VOL, 0) + ' pendant le challenge pour le réussir plus vite. Chaque position a un stop ; ensemble, les stops ne peuvent pas coûter plus de 2,9 % du compte, pertes en cours comprises (règle FundedNext : 3 % au plus à tout moment).']
     ].map(function (x) { return '<div class="m"><i style="background:' + x[0] + '"></i><span><b>' + x[1] + '.</b> ' + x[2] + '</span></div>'; }).join('');
     $('c-gloss').innerHTML = [
       ['Lot', 'Unité de taille dans MT5. Un lot d\'indice vaut 10 fois l\'indice ; un lot de devise 100 000 unités ; un lot d\'or 100 onces.'],
