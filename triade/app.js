@@ -1044,8 +1044,9 @@
     var M = S.sim || (S.sim = store.get('simu', null) || { size: cfg.size, swap: cfg.swap, start: '2020-01-02', end: '', every: 5, vol: cfg.vol, ch: CH_VOL });
     if (!PRICE[M.size]) M.size = 50000;
     if (M.ch !== 0.08 && M.ch !== 0.10) M.ch = CH_VOL;
+    if ([0.04, 0.06, 0.08, 0.10].indexOf(M.vol) < 0) M.vol = cfg.vol;
     var days = S.D.days, n = days.length, firstI = days.findIndex(function (d) { return yearOf(d) >= 2012; });
-    $('m-size').value = String(M.size); $('m-start').value = M.start; $('m-end').value = M.end || ds(days[n - 1]); $('m-every').value = String(M.every); $('m-vol').value = String(M.vol); $('m-ch').value = M.ch.toFixed(2); $('m-swap').checked = !!M.swap;
+    $('m-size').value = String(M.size); $('m-start').value = M.start; $('m-end').value = M.end || ds(days[n - 1]); $('m-every').value = String(M.every); $('m-vol').value = M.vol.toFixed(2); $('m-ch').value = M.ch.toFixed(2); $('m-swap').checked = !!M.swap;
     var i0 = Math.max(firstI, days.findIndex(function (d) { return d >= dn(M.start); })), i1 = n - 1;
     if (M.end) { var k = days.length - 1; while (k > 0 && days[k] > dn(M.end)) k--; i1 = k; }
     if (i0 < 0 || i1 - i0 < 5) {
