@@ -114,12 +114,12 @@
   var FAM = { idx: 'Indices', fx: 'Devises', met: 'Métaux' };
   var DEF_CT = {}; ORDER.forEach(function (c) { DEF_CT[c] = MK[c].f === 'idx' ? 10 : MK[c].f === 'fx' ? 100000 : c === 'XAUUSD' ? 100 : 5000; });
   var PRICE = { 6000: 65.99, 15000: 129.99, 25000: 219.99, 50000: 329.99, 100000: 569.99, 200000: 1099.99 };   // Stellar 1-Step, prix publics (nov. 2026)
-  var cfg = store.get('cfg', null) || { size: 50000, swap: true, vol: 0.06, step: 0.01, ct: {} };
+  var cfg = store.get('cfg', null) || { size: 50000, swap: true, vol: 0.08, step: 0.01, ct: {} };
   if (!PRICE[cfg.size]) cfg.size = 50000;                           // ancien réglage Instant : passage au 1-Step 50 000 $
   ORDER.forEach(function (c) { if (!(cfg.ct[c] > 0)) cfg.ct[c] = DEF_CT[c]; });
   var fee = function () { return Math.round(PRICE[cfg.size] * (cfg.swap ? 1.1 : 1) * 100) / 100; };
   var BUDGET = 0.0285, CAP = 0.029, LIMIT = 0.03, TRIM = 0.0297, COST = 0.00015;
-  /* étape du compte : pendant le challenge, volatilité visée 10 % (11e lot du labo, 12 déc. 2026 ; 8 % avant) ; sur le compte financé, réglage choisi (6 % ou 4 %) */
+  /* étape du compte : pendant le challenge, volatilité visée 10 % (11e lot du labo, 12 déc. 2026 ; 8 % avant) ; sur le compte financé, réglage choisi (8 % recommandé au 12e lot, 6 % ou 4 %) */
   if (cfg.phase !== 'finance') cfg.phase = 'challenge';
   var CH_VOL = 0.10;
   var curVol = function () { return cfg.phase === 'challenge' ? CH_VOL : cfg.vol; };
@@ -1393,7 +1393,7 @@
 
   /* ---- Compte ---- */
   function renderCompte() {
-    $('c-phase').value = cfg.phase; $('c-size').value = String(cfg.size); $('c-swap').checked = !!cfg.swap; $('c-vol').value = String(cfg.vol); $('c-step').value = String(cfg.step);
+    $('c-phase').value = cfg.phase; $('c-size').value = String(cfg.size); $('c-swap').checked = !!cfg.swap; $('c-vol').value = cfg.vol.toFixed(2); $('c-step').value = String(cfg.step);
     $('c-price').innerHTML = 'Prix du compte : <b>' + usd(fee(), 2) + '</b>' + (cfg.swap ? ' (dont 10 % pour l\'option Swap-Free)' : '') + ', remboursé au 3e retrait. Prix publics de novembre 2026 : vérifiez sur le site de FundedNext avant d\'acheter.' +
       (cfg.size < 25000 ? '<br>Sur un petit compte, beaucoup de positions voulues tombent sous 0,01 lot et sont laissées de côté : le résultat réel s\'écarte du bilan. 50 000 $ conseillé.' : '');
     if (!$('c-ct').dataset.built) {

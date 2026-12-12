@@ -1,5 +1,5 @@
 /* Ordres du soir de Triade pour la notification (même calcul que l'appli : moteur, cours du moment, lots du compte).
-   Compte : TRIADE_SIZE (50000), TRIADE_PHASE (challenge | finance), TRIADE_VOL (0.06), TRIADE_STEP (0.01), tailles de contrat FundedNext par défaut.
+   Compte : TRIADE_SIZE (50000), TRIADE_PHASE (challenge | finance), TRIADE_VOL (0.08, 12e lot), TRIADE_STEP (0.01), tailles de contrat FundedNext par défaut.
    Sortie : JSON { ok, titre, lignes[], n, revision } sur la sortie standard.  usage : node scripts/triade_soir.js */
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -11,7 +11,7 @@ const ORDER = Function('return ' + /var ORDER = (\[[^\]]+\])/.exec(SRC)[1])();
 const num = (re) => +re.exec(SRC)[1];
 const TRIM = num(/TRIM = ([0-9.]+)/), COST = num(/COST = ([0-9.]+)/), BUDGET = num(/BUDGET = ([0-9.]+)/), CAP = num(/CAP = ([0-9.]+)/), CH_VOL = num(/CH_VOL = ([0-9.]+)/);
 const SIZE = +(process.env.TRIADE_SIZE || 50000), PHASE = process.env.TRIADE_PHASE || 'challenge', STEP = +(process.env.TRIADE_STEP || 0.01);
-const VOL = PHASE === 'challenge' ? CH_VOL : +(process.env.TRIADE_VOL || 0.06);
+const VOL = PHASE === 'challenge' ? CH_VOL : +(process.env.TRIADE_VOL || 0.08);
 const CT = {}; ORDER.forEach(c => { CT[c] = MK[c].f === 'idx' ? 10 : MK[c].f === 'fx' ? 100000 : c === 'XAUUSD' ? 100 : 5000; });
 const CODES = E.CODES, NI = CODES.length, IX = {}; CODES.forEach((c, j) => { IX[c] = j; });
 const sgn = v => v > 0 ? 1 : v < 0 ? -1 : 0, roundStep = v => Math.round(v / STEP + 1e-9) * STEP;
