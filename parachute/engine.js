@@ -4,7 +4,7 @@
    - Entrée au cours du soir, stop à 2 ATR(20) sous ce cours (ordre stop posé sur MT5, exécuté en séance).
    - Chaque soir, stop remonté (jamais baissé) à 2 ATR sous la plus haute clôture du soir depuis l'entrée.
    - Renfort : ordre d'achat au-dessus (Buy Stop) à 0,5 écart type quotidien au-dessus du dernier achat, 2 au plus,
-     même stop ; risque du marché plafonné.
+     même stop ; risque du marché plafonné. Si le cours du soir a déjà dépassé ce niveau, renfort acheté au marché le soir même.
    - Après un stop, 5 séances sans position, puis nouvelle entrée.
    Utilisable dans le navigateur (window.ParachuteEngine) et sous Node (module.exports) pour la vérification. */
 (function (root) {
@@ -68,8 +68,9 @@
       return used + q * LOT * dist * fx <= bud.cap + 1e-6 ? q : 0;
     }
     var units = [], S = NaN, ext = NaN, nxt = Infinity, nq = 0, real = 0, lastStop = -99, ev = [], trades = [], cur = null;
-    var EQ = new Float64Array(T), US = [], SS = new Float64Array(T), NX = new Float64Array(T), NQ = new Float64Array(T), EX = new Float64Array(T);
+    var EQ = new Float64Array(T), EL = new Float64Array(T), US = [], SS = new Float64Array(T), NX = new Float64Array(T), NQ = new Float64Array(T), EX = new Float64Array(T);
     var mark = function (p) { var Q = 0, K = 0; units.forEach(function (u) { Q += u.q * LOT; K += u.q * u.e * LOT; }); EQ[p] = (real + Q * C[p] - K) * FX[p]; };
+    var markLow = function (p) { var Q = 0, K = 0; units.forEach(function (u) { Q += u.q * LOT; K += u.q * u.e * LOT; }); EL[p] = (real + Q * L[p] - K) * FX[p]; };   // au plus bas de la séance (renfort du jour compris : prudent)
     var used = function (fx) { var r = 0; units.forEach(function (u) { r += u.q * LOT * Math.max(0, u.e - S); }); return r * fx; };
     var setNext = function (base, sd, fx) {                         // ordre de renfort suivant (prix et volume)
       nxt = sd > 0 ? base * (1 + KK * sd) : Infinity; nq = 0;
@@ -107,7 +108,7 @@
           closeAll(px, p, 'stop'); lastStop = t;
         }
       }
-      mark(p);
+      mark(p); markLow(p);
       // décision du soir t
       if (units.length) { ext = Math.max(ext, C[t]); var cand = ext - MATR * ATR[t]; if (cand > S + MIN * ATR[t]) { S = cand; nmove++; } }
       else if (t - lastStop >= WAIT && ATR[t] > 0 && SD[t] > 0) {
@@ -121,14 +122,25 @@
           mark(t);
         }
       }
+      if (mode === 'soir' && units.length && units.length < MAXU && isFinite(nxt) && nxt <= C[t] + SP) {
+        /* le cours du soir a déjà dépassé le niveau du renfort suivant (forte hausse le jour d'un renfort) : un ordre Buy Stop ne peut pas
+           être posé sous le cours, le renfort est acheté au marché ce soir, volume calculé sur le vrai prix (le labo l'achetait à l'ouverture suivante) */
+        var askA = C[t] + SP + SLIP, qm = askA > S ? lots(bud.add, askA - S, used(FX[t]), FX[t]) : 0;
+        if (qm > 0) {
+          units.push({ q: qm, e: askA, t: t }); real -= COMM * qm * LOT * askA; cur.adds++;
+          ev.push({ t: t, type: 'add', q: qm, px: askA, n: units.length, mkt: true });
+          setNext(askA, SD[t], FX[t]); mark(t);
+        } else { nxt = Infinity; nq = 0; }
+      }
       if (mode === 'soir' && units.length && units.length < MAXU && isFinite(nxt)) {   // volume du renfort recalculé avec le stop de ce soir
         var nq2 = nxt + SLIP > S ? lots(bud.add, nxt + SLIP - S, used(FX[t]), FX[t]) : 0;
         if (nq2 !== nq && nq > 0 && nq2 > 0) nchg++;
         nq = nq2;                                                   // 0 : plafond de risque atteint ce soir, pas d'ordre posé (comme au labo, un renfort atteint sans volume clôt les renforts)
       }
+      if (EQ[t] < EL[t]) EL[t] = EQ[t];                              // achat du soir : écart achat-vente payé
       snap(t);
     }
-    return { nchg: nchg, nmove: nmove, id: mk.id, T: T, ATR: ATR, SD: SD, EQ: EQ, U: US, S: SS, NXT: NX, NQ: NQ, EXT: EX, events: ev, trades: trades, open: cur, lastStop: lastStop, bud: bud };
+    return { nchg: nchg, nmove: nmove, id: mk.id, T: T, ATR: ATR, SD: SD, EQ: EQ, EL: EL, U: US, S: SS, NXT: NX, NQ: NQ, EXT: EX, events: ev, trades: trades, open: cur, lastStop: lastStop, bud: bud };
   }
 
   /* opts : size (50000), phase ('challenge' | 'finance'), extra (séances après les cours officiels : [{SRC: {o,h,l,c}} | null]),
@@ -147,20 +159,52 @@
       });
       return X;
     };
-    var eur = ser('EURUSD').c, total = new Float64Array(T);
+    var eur = ser('EURUSD').c, total = new Float64Array(T), low = new Float64Array(T);
     MKTS.forEach(function (mk) {
       var X = ser(mk.src); X.fx = mk.fx ? eur : new Float64Array(T).fill(1);
       if (opts.lot && opts.lot[mk.id] > 0) mk = Object.assign({}, mk, { lot: opts.lot[mk.id] });   // taille de contrat réglée dans l'appli
       var bud = { base: mk.w * ph.base * size, add: mk.w * ph.add * size, cap: mk.w * ph.cap * size };
       var r = runMarket(mk, X, bud, { fix: (opts.fix || {})[mk.id], addMode: opts.addMode, katr: opts.katr, minMove: opts.minMove });
       r.X = X; out.mk[mk.id] = r;
-      for (var t = 0; t < T; t++) total[t] += r.EQ[t];
+      for (var t = 0; t < T; t++) { total[t] += r.EQ[t]; low[t] += r.EL[t]; }
     });
-    out.EQ = total;
+    out.EQ = total; out.EL = low;                                   // EL : les 4 marchés à leur plus bas en même temps (prudent)
     return out;
   }
 
-  var api = { KATR: KATR, SRC: SRC, MKTS: MKTS, PHASES: PHASES, MATR: MATR, KK: KK, WAIT: WAIT, MAXU: MAXU, decode: decode, run: run, runMarket: runMarket };
+  /* Compte FundedNext Stellar 1-Step (mêmes règles que l'appli Triade et le labo) : challenge (objectif +10 %, au moins 2 jours de
+     trading), puis compte financé qui repart du solde de départ ; perte du jour 3 % et perte maximale 6 % fixe sous le solde de départ,
+     vérifiées au plus bas du jour ; retrait tous les `every` jours de bourse à 80 %, prix du challenge remboursé au 3e retrait ;
+     compte cramé = nouveau challenge. r, rl : résultat du jour et pire moment du jour, en part du compte (compte financé) ;
+     ch : {r, rl} du réglage challenge ; noWithdraw : rien retiré avant la fin. */
+  function onestep(r, rl, s0, e0, size, fee, noWithdraw, ch, every) {
+    every = every || 5;
+    var paid = 0, fees = fee, burnt = 0, passed = 0, ev = [{ t: s0, type: 'achat', v: -fee }], bal = [], phase = [], cash = [];
+    var fresh = function () { return { ph: 1, eq: size, days: 0, next: 0, n: 0 }; }, a = fresh();
+    for (var i = s0 + 1; i <= e0; i++) {
+      var rr = a.ph === 1 && ch ? ch.r : r, rrl = a.ph === 1 && ch ? ch.rl : rl, pnl = size * rr[i], lo = size * rrl[i];
+      a.days++;
+      if (lo <= -0.03 * size || a.eq + lo <= 0.94 * size) {
+        burnt++; fees += fee;
+        ev.push({ t: i, type: 'crame', v: 0, bal: a.eq + lo, ph: a.ph, why: lo <= -0.03 * size ? 'jour' : 'max' }); ev.push({ t: i, type: 'achat', v: -fee });
+        a = fresh(); bal.push(a.eq); phase.push(1); cash.push(paid - fees); continue;
+      }
+      a.eq += pnl;
+      if (a.ph === 1 && a.eq >= 1.10 * size && a.days >= 2) {
+        passed++; ev.push({ t: i, type: 'reussite', v: 0, bal: a.eq, days: a.days });
+        a = { ph: 3, eq: size, days: 0, next: i + every, n: 0 };
+      } else if (a.ph === 3 && !noWithdraw && i >= a.next) {
+        a.next = i + every;
+        var g = a.eq - size;
+        if (g > 0) { a.n++; var x = 0.8 * g + (a.n === 3 ? fee : 0); paid += x; ev.push({ t: i, type: 'paiement', v: x, gross: g, n: a.n, refund: a.n === 3 ? fee : 0 }); a.eq -= g; }
+      }
+      bal.push(a.eq); phase.push(a.ph); cash.push(paid - fees);
+    }
+    var rest = a.ph === 3 ? Math.max(0, a.eq - size) * 0.8 + (a.eq > size && a.n === 2 ? fee : 0) : 0;   // tout retiré au dernier jour
+    return { net: paid - fees, paid: paid, fees: fees, burnt: burnt, passed: passed, events: ev, account: a, bal: bal, phase: phase, cash: cash, rest: rest };
+  }
+
+  var api = { KATR: KATR, SRC: SRC, MKTS: MKTS, PHASES: PHASES, MATR: MATR, KK: KK, WAIT: WAIT, MAXU: MAXU, decode: decode, run: run, runMarket: runMarket, onestep: onestep };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ParachuteEngine = api;
 })(this);
