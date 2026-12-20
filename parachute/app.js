@@ -942,9 +942,14 @@
       (tr.length ? '<div class="trs">' + tr.slice(0, mxT).map(function (x) { return tradeRow(x); }).join('') + '</div>' + (tr.length > mxT ? '<button class="more-btn" data-tmore>Afficher ' + Math.min(40, tr.length - mxT) + ' trades de plus (' + (tr.length - mxT) + ' restants)</button>' : '')
         : '<div class="empty">Aucun trade sur la période.</div>');
   }
+  var LAB = [[2012, 2016, 4371, 4.27], [2017, 2022, 6625, 4.12], [2020, 2022, 7133, 4.01]];   // 1-Step 50k, comptes neufs, règles 2026, vrais prix MT5 (labo 4.95)
   function renderAcc(days) {
     var A = accStarts(), L = A.list, nets = L.map(function (x) { return x.net; }), pass = L.filter(function (x) { return x.pass !== null; });
-    var fid = '<div class="fid"><b>Fiabilité.</b> Simulé avec les cours de l\'appli. Sur les vrais prix MT5, l\'ancien test du labo (positions gardées des semaines) cramait plus souvent qu\'ici : les cours de l\'appli ne voient pas les baisses de nuit des indices. Le test MT5 avec ces règles est à refaire : <b>compte sur plus de comptes cramés que ce qui est affiché ici</b>.</div>';
+    var inR = function (a, b) { return L.filter(function (x) { var y = yearOf(days[x.s]); return y >= a && y <= b; }); };
+    var fid = '<div class="fid"><b>Fiabilité.</b> Simulé avec les cours de l\'appli. Rejoués sur les vrais prix MT5 de FundedNext (labo, mêmes règles, comptes neufs), ces comptes <b>gagnent moins et cramaient plus souvent</b> : les cours de l\'appli ne voient pas les baisses de nuit des indices.' +
+      (cfg.size === 50000 && cfg.swap ? '<div class="scroll"><table><thead><tr><th>Achats</th><th>Médiane appli</th><th>Médiane MT5</th><th>Cramés appli</th><th>Cramés MT5</th></tr></thead><tbody>' +
+        LAB.map(function (l) { var a = inR(l[0], l[1]); if (!a.length) return ''; return '<tr><td>' + l[0] + '–' + l[1] + '</td><td>' + sUsd(median(a.map(function (x) { return x.net; }))) + '</td><td>' + sUsd(l[2]) + '</td><td>' + nf(a.reduce(function (s2, x) { return s2 + x.burnt; }, 0) / a.length, 1) + '</td><td>' + nf(l[3], 1) + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' : '') + 'Pour ton budget, garde les chiffres MT5 : environ 4 comptes cramés en 4 ans.</div>';
     $('b-acc').innerHTML = '<div class="card-head"><h2>Comptes 1-Step : selon la date d\'achat</h2><span class="small">' + L.length + ' comptes achetés toutes les 2 semaines depuis ' + (L.length ? yearOf(days[L[0].s]) : '') + ', gardés 4 ans</span></div>' +
       '<div class="kpis">' +
       '<div><span>Médiane sur 4 ans</span><b>' + sUsd(median(nets)) + '</b><small>retraits − challenges payés</small></div>' +
