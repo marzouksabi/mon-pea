@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var E = window.ParachuteEngine;
-  var VERSION = 'version du 21/12/2026';
+  var VERSION = 'version du 20/12/2026';
   var $ = function (id) { return document.getElementById(id); };
   var DAY = 86400000;
   var MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
