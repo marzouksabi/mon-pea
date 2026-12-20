@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=202612202300">
+<link rel="stylesheet" href="app.css?v=202612210030">
 <script>try{var t=JSON.parse(localStorage.getItem("parachute:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -86,11 +86,13 @@
           <label>Compte<select id="m-size"></select></label>
           <label>Achat du challenge<input type="date" id="m-start"></label>
           <label>Fin de la simulation<input type="date" id="m-end"></label>
+          <label>Compte financé<select id="m-rules">
+            <option value="fn">Règles FundedNext 2026 : positions fermées tous les 5 jours, risque 3 %</option>
+            <option value="old">Positions gardées des semaines (ancienne hypothèse, hors règles)</option>
+          </select></label>
           <label>Retraits<select id="m-every">
-            <option value="5">Dès que possible (tous les 5 jours de bourse)</option>
-            <option value="10">Toutes les 2 semaines</option>
-            <option value="21">Tous les mois</option>
-            <option value="0">Jamais : tout retirer à la fin</option>
+            <option value="5">Dès que possible</option>
+            <option value="0">Rien avant la fin de la simulation</option>
           </select></label>
           <label class="sw"><input type="checkbox" id="m-swap"><span><b>Option Swap-Free</b><small>+10 % sur le prix, indispensable ici</small></span></label>
         </div>
@@ -117,11 +119,13 @@
             <option value="25000">Stellar 1-Step 25 000 $</option><option value="50000">Stellar 1-Step 50 000 $</option>
             <option value="100000">Stellar 1-Step 100 000 $</option><option value="200000">Stellar 1-Step 200 000 $</option>
           </select></label>
-          <label class="sw"><input type="checkbox" id="c-swap"><span><b>Option Swap-Free</b><small>Pas de frais de nuit ; le compte coûte 10 % de plus. Indispensable : les positions sont gardées des semaines.</small></span></label>
+          <label class="sw"><input type="checkbox" id="c-swap"><span><b>Option Swap-Free</b><small>Pas de frais de nuit ; le compte coûte 10 % de plus. Indispensable : les positions sont gardées plusieurs nuits (des semaines au challenge).</small></span></label>
           <label>Étape du compte<select id="c-phase">
             <option value="challenge">Challenge (objectif +10 %) : risque 3,5 %</option><option value="finance">Compte financé : risque 1,5 %</option>
           </select></label>
+          <label>Premier soir d'ordres de ce compte<input type="date" id="c-start"></label>
         </div>
+        <p class="muted" id="c-start-txt"></p>
         <p class="muted" id="c-price"></p>
       </article>
       <article class="card s6">
@@ -153,7 +157,7 @@
   </section>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="engine.js?v=202612202300"></script>
-<script src="app.js?v=202612202300"></script>
+<script src="engine.js?v=202612210030"></script>
+<script src="app.js?v=202612210030"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   var E = window.ParachuteEngine;
-  var VERSION = 'version du 20/12/2026 23:00';
+  var VERSION = 'version du 21/12/2026';
   var $ = function (id) { return document.getElementById(id); };
   var DAY = 86400000;
   var MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -108,6 +108,8 @@
   if (!PRICE[cfg.size]) cfg.size = 50000;
   if (cfg.phase !== 'finance') cfg.phase = 'challenge';
   cfg.ct = cfg.ct || {};
+  if (!cfg.start) cfg.start = null;      // premier soir d'ordres du compte en cours (AAAA-MM-JJ) ; null : compte pas encore démarré
+  delete cfg.phaseSince;
   ORDER.forEach(function (c) { if (!(cfg.ct[c] > 0)) cfg.ct[c] = c === 'XAUUSD' ? 100 : 10; });
   var fee = function () { return Math.round(PRICE[cfg.size] * (cfg.swap ? 1.1 : 1) * 100) / 100; };
   var PH = function () { return E.PHASES[cfg.phase]; };
@@ -129,8 +131,17 @@
     });
     return out;
   }
+  function startIdx(days) {                                          // premier soir d'ordres du compte en cours ; -1 : pas encore démarré
+    if (!cfg.start) return -1;
+    var d = dn(cfg.start);
+    return days.findIndex(function (x) { return x >= d; });
+  }
+  /* le moteur tourne depuis le premier soir du compte : un compte neuf part sans position (premiers achats ce soir-là) ; compte financé :
+     FundedNext ferme toutes les positions à la fin de chaque cycle de 5 jours de bourse, le moteur rachète le soir suivant */
   function runWith(extra, pend) {
-    return E.run(S.D, { size: cfg.size, phase: cfg.phase, extra: extra, fix: fixIdx(S.D.days.concat(pend || [])), addMode: 'soir', minMove: MIN_MOVE, lot: cfg.ct });
+    var days = S.D.days.concat(pend || []), t0 = startIdx(days);
+    if (t0 < 0) t0 = days.length - 1;                                // pas encore démarré : premiers achats au soir calculé
+    return E.run(S.D, { size: cfg.size, phase: cfg.phase, extra: extra, fix: fixIdx(days), addMode: 'soir', minMove: MIN_MOVE, lot: cfg.ct, t0: t0, cycle: cfg.phase === 'finance' });
   }
   function recompute() { S.off = runWith([], []); S.prov = null; }
   function loadData() {
@@ -207,7 +218,7 @@
     if (!m.pend.length) return S.off;
     var row = liveRow();
     if (!row) return null;
-    var key = m.pend.join(',') + '|' + S.qTime + '|' + cfg.size + cfg.phase;
+    var key = m.pend.join(',') + '|' + S.qTime + '|' + cfg.size + cfg.phase + '|' + cfg.start;
     if (S.prov && S.provKey === key) return S.prov;
     var extra = m.pend.map(function (d, i) { return i === m.pend.length - 1 ? row : null; });
     S.prov = runWith(extra, m.pend); S.provKey = key;
@@ -236,7 +247,7 @@
       var r = run.mk[id], U0 = t > 0 ? r.U[t - 1] : [], U1 = r.U[t];
       var ev = r.events.filter(function (e) { return e.t === t; });
       var pick = function (k) { return ev.filter(function (e) { return e.type === k; })[0]; };
-      var hit = pick('stop'), open = pick('open'), adds = ev.filter(function (e) { return e.type === 'add'; });
+      var hit = pick('stop'), open = pick('open'), cyc = pick('cycle'), adds = ev.filter(function (e) { return e.type === 'add'; });
       var add = adds.filter(function (e) { return !e.mkt; })[0], addM = adds.filter(function (e) { return e.mkt; })[0];   // renfort en séance (Buy Stop) / au marché le soir
       var S0 = r.S[t - 1], S1 = r.S[t], N0 = r.NXT[t - 1], N1 = r.NXT[t], Q0 = r.NQ[t - 1], Q1 = r.NQ[t];
       var pend0 = U0.length > 0 && U0.length < E.MAXU && Q0 > 0 && N0 === N0, pend1 = U1.length > 0 && U1.length < E.MAXU && Q1 > 0 && N1 === N1;
@@ -244,6 +255,7 @@
       if (hit) info.push({ id: id, kind: 'stop', ev: hit, add: add, U0: U0 });
       else if (add) info.push({ id: id, kind: 'add', ev: add, U1: U1 });
       if (hit && pend0 && !add) acts.push({ k: 'cancel', q: Q0, lvl: N0, why: 'stop' });
+      if (cyc) { info.push({ id: id, kind: 'cycle', ev: cyc, U0: U0 }); if (pend0 && !add && !hit) acts.push({ k: 'cancel', q: Q0, lvl: N0, why: 'cycle' }); }
       if (open) {
         acts.push({ k: 'open', q: open.q, sl: S1 });
         if (pend1) acts.push({ k: 'pend', q: Q1, lvl: N1, sl: S1 });
@@ -274,6 +286,11 @@
     });
     return { ent: ent / cfg.size, now: now / cfg.size, n: n, gross: gross / cfg.size, by: by };
   }
+  function cycleEnd(run, t) {                                         // compte financé : dernier soir du cycle FundedNext en cours (index, peut dépasser les cours)
+    if (cfg.phase !== 'finance' || t < run.t0) return null;
+    var L = E.CYCLE; return run.t0 + Math.floor((t - run.t0) / L) * L + L - 1;
+  }
+  var dayAt = function (run, i) { var T1 = run.T - 1; return i <= T1 ? dayOf(run, i) : addSessions(dayOf(run, T1), i - T1); };
   function lastEntry(run) {                                           // dernier trade ouvert (achat ou renfort) : règle d'inactivité FundedNext
     var best = -1;
     ORDER.forEach(function (id) { run.mk[id].events.forEach(function (e) { if ((e.type === 'open' || e.type === 'add') && e.t > best) best = e.t; }); });
@@ -377,7 +394,7 @@
     else if (c.open) l2 = 'Nouvelle position, avec son stop' + (c.acts.length > 1 ? ' et son ordre de renfort' : '');
     else if (c.addM) l2 = (c.add ? 'Renfort exécuté ' + auj + ', et le cours a déjà dépassé le suivant' : 'Le cours a dépassé le niveau du renfort') + ' : achat au marché, ' + lotsW(q1) + ' en ' + c.U1.length + ' lignes ensuite';
     else if (c.add) l2 = 'Renfort exécuté ' + auj + ' : ' + lotsW(q1) + ' en ' + c.U1.length + ' lignes';
-    else if (k === 'cancel') l2 = 'Plafond de risque atteint : plus de renfort pour cette position';
+    else if (k === 'cancel') l2 = a0.why === 'cycle' ? 'Fin du cycle FundedNext : FundedNext ferme la position ce soir' : 'Plafond de risque atteint : plus de renfort pour cette position';
     else l2 = 'Position de ' + lotsW(q1) + (c.U1.length > 1 ? ' en ' + c.U1.length + ' lignes' : '') + ' gardée';
     var sum = c.acts.map(function (a) { return { open: 'achat', addm: 'achat au marché', pend: 'ordre Buy Stop', repl: 'ordre Buy Stop reposé', stop: 'S/L remonté', cancel: 'ordre supprimé' }[a.k]; }).join(', ');
     var key = dkey + ':' + id, isDone = !!done[key];
@@ -430,6 +447,8 @@
       return;
     }
     var t = run.T - 1, day = dayOf(run, t), dkey = ds(day), P = planAt(run, t), n = P.cards.length;
+    var fresh = !cfg.start, est = cfg.size + run.EQ[t], ce = cycleEnd(run, t), goal = 1.1 * cfg.size;
+    if (fresh && m.ph === 'repos') { P = { cards: [], info: [] }; n = 0; }           // compte pas encore démarré : rien avant la prochaine séance
     var nd = P.cards.filter(function (c) { return done[dkey + ':' + c.id]; }).length;
     var nOpen = ORDER.filter(function (id) { return run.mk[id].U[t].length; }).length;
     var lab = n ? n + (n > 1 ? ' marchés à toucher' : ' marché à toucher') : 'Rien à faire';
@@ -453,8 +472,18 @@
       big = 'Pas de séance aujourd\'hui';
       sub = 'Prochaine séance : ' + longDay(m.next) + ', ordres à passer avant ' + hm(closeUTC(m.next)) + '. Ci-dessous, les ordres du dernier soir (' + longDay(day) + ') : vérifie qu\'ils ont bien été passés.';
     }
+    if (fresh) {
+      var wn = closeUTC(m.next) - 20 * 60000;
+      if (m.ph === 'repos') { big = 'Compte neuf : premiers ordres le ' + longDay(m.next); sub = 'Ton compte démarre sans position. Le ' + longDay(m.next) + ', entre ' + hm(wn) + ' et ' + hm(closeUTC(m.next)) + ', l\'appli te donnera un achat sur chacun des 4 marchés, avec son stop et son ordre de renfort.'; }
+      else big = 'Compte neuf : ' + (n ? 'premiers achats ce soir' : 'rien à acheter ce soir');
+    }
     chips.unshift('<span class="chip">' + ico(cfg.phase === 'challenge' ? 'flag' : 'check') + (cfg.phase === 'challenge' ? 'Challenge · risque 3,5 %' : 'Compte financé · risque 1,5 %') + '</span>');
-    chips.push('<span class="chip">' + ico('para') + nOpen + ' sur 4 en position</span>');
+    if (fresh) chips.push('<span class="chip">' + ico('alert') + 'Compte pas encore démarré</span>');
+    else {
+      chips.push('<span class="chip">' + ico('para') + nOpen + ' sur 4 en position</span>');
+      if (cfg.phase === 'challenge') chips.push('<span class="chip">' + ico('flag') + 'Estimé ' + usd(est) + ' / ' + usd(goal) + '</span>');
+      else if (ce !== null) chips.push('<span class="chip">' + ico('clock') + 'Fin du cycle : ' + shortDay(dayAt(run, ce)) + '</span>');
+    }
     if (m.late) chips.push('<span class="chip">' + ico('alert') + 'Cours officiels en retard</span>');
     var tl = '', stp = { jour: 0, fenetre: 1, apres: 2, officiel: 3 }[m.ph];
     if (stp !== undefined) {
@@ -482,18 +511,29 @@
       '<div><dt>Positions ouvertes</dt><dd>' + rk.n + ' sur 4</dd></div><div><dt>Exposition</dt><dd>' + nf(rk.gross, 2) + ' fois le compte</dd></div></dl>';
 
     // ordres
-    var head = '<div class="card-head"><h2>' + (m.ph === 'repos' ? 'Ordres du ' + longDay(day) : 'Ordres à passer') + '</h2>' + (n ? '<span class="small">' + nd + ' sur ' + n + ' fait' + (nd > 1 ? 's' : '') + '</span>' : '') + '</div>';
+    var head = '<div class="card-head"><h2>' + (fresh ? 'Premiers ordres' : m.ph === 'repos' ? 'Ordres du ' + longDay(day) : 'Ordres à passer') + '</h2>' + (n ? '<span class="small">' + nd + ' sur ' + n + ' fait' + (nd > 1 ? 's' : '') + '</span>' : '') + '</div>';
     var body = n ? '<div class="orders">' + P.cards.map(function (c) { return orderCard(run, t, c, dkey); }).join('') + '</div><div class="prog"><i style="width:' + (nd / n * 100).toFixed(0) + '%"></i></div>'
       : '<div class="empty">' + ico('check') + '<span><b>Rien à faire ce soir.</b> ' + esc(none) + '</span></div>';
     var rest = ORDER.filter(function (id) { return run.mk[id].U[t].length && !P.cards.some(function (c) { return c.id === id; }); });
+    if (fresh && m.ph === 'repos') body = '<div class="empty">' + ico('clock') + '<span><b>Compte pas encore démarré.</b> Les premiers ordres s\'afficheront le ' + longDay(m.next) + ' (aperçu dans la journée, ordres définitifs à ' + hm(closeUTC(m.next) - 20 * 60000) + ').</span></div>';
+    else if (fresh && n) body += '<div class="startbox"><span>Ordres passés sur MT5 ? L\'appli suivra ce compte à partir de ce soir.</span><button type="button" class="btn acc" data-start="' + dkey + '">' + ico('check') + 'J\'ai passé mes premiers ordres</button></div>';
     if (n && rest.length) body += '<p class="muted">' + rest.map(function (id) { return MK[id].n; }).join(', ') + ' : rien à faire, ' + (rest.length > 1 ? 'les positions restent' : 'la position reste') + ' en place (détail dans Positions).</p>';
     $('s-orders').innerHTML = head + body; keepOpen($('s-orders'));
 
     // à savoir
     var notes = [], auj = m.ph === 'repos' ? 'le ' + shortDay(day) : 'aujourd\'hui';
+    var cycSeen = false;
+    if (fresh) notes.push(['warn', 'alert', '<b>Compte pas encore démarré.</b> L\'appli part d\'un compte sans position : le premier soir, un achat sur chacun des 4 marchés. Une fois les ordres passés, appuie sur « J\'ai passé mes premiers ordres » (ou indique la date dans Compte). Si ton compte a déjà des positions, indique son premier soir dans Compte.']);
+    else if (cfg.phase === 'challenge') {
+      if (est >= goal) notes.push(['crit', 'flag', '<b>Objectif du challenge atteint (estimation : ' + usd(est) + ').</b> Regarde l\'équité sur MT5 : si elle dépasse ' + usd(goal) + ', ferme toutes les positions ce soir et supprime les ordres en attente. FundedNext ne compte l\'objectif que sur les trades fermés.']);
+      else notes.push([est >= 1.07 * cfg.size ? 'warn' : '', 'flag', '<b>Objectif : ' + usd(goal) + ' sur les trades fermés</b> (estimé ce soir : ' + usd(est) + '). Dès que l\'équité MT5 dépasse ' + usd(goal) + ', ferme toutes les positions : le challenge est réussi.']);
+    } else if (ce !== null && ce !== t) notes.push(['', 'clock', '<b>Cycle FundedNext : fin le ' + dot(longDay(dayAt(run, ce))) + '</b> À la fin de chaque cycle de 5 jours de bourse, FundedNext ferme toutes les positions (retrait possible s\'il est gagnant) ; le moteur rachète le soir suivant. Vérifie la date de fin dans ton tableau de bord FundedNext.']);
     P.info.forEach(function (x) {
       var nm = '<b>' + MK[x.id].n + ' (' + x.id + ')';
-      if (x.kind === 'stop') {
+      if (x.kind === 'cycle') {
+        if (!cycSeen) notes.push(['warn', 'alert', '<b>Fin du cycle FundedNext ce soir.</b> FundedNext ferme toutes les positions à la fin du cycle : rien à acheter ce soir, supprime seulement les ordres de renfort en attente. Le moteur rachète les 4 marchés demain soir.']);
+        cycSeen = true;
+      } else if (x.kind === 'stop') {
         var re = reentry(run, x.id, t);
         notes.push(['warn', 'stop', nm + ' : stop touché ' + auj + '.</b> MT5 a fermé la position (' + lotsW(totQ(x.U0) + (x.add ? x.add.q : 0)) + '). ' + (re && re.day ? 'Nouvelle entrée prévue le ' + dot(longDay(re.day)) : '') +
           ' Si MT5 ne l\'a pas fermée, corrige-le dans Positions.']);
@@ -509,7 +549,6 @@
       var gap = Math.round((day - dayOf(run, le)) * 1);
       if (gap >= 40) notes.push([gap >= 50 ? 'crit' : 'warn', 'clock', '<b>' + gap + ' jours sans nouveau trade</b> (dernier achat ou renfort le ' + shortDay(dayOf(run, le)) + '). FundedNext désactive un compte après 60 jours sans trade : le prochain achat ou renfort du moteur remet le compteur à zéro.']);
     }
-    if (cfg.phaseSince && dn(cfg.phaseSince) >= day - 7) notes.push(['warn', 'alert', '<b>Nouveau compte :</b> il démarre vide. Ouvre les positions de l\'onglet Positions (lots, stop et ordre de renfort), puis suis les ordres du soir.']);
     if (m.late) notes.push(['warn', 'alert', '<b>Cours officiels en retard</b> (dernier : ' + longDay(m.L) + '). Les ordres sont calculés avec les cours du moment ; ils seront confirmés à l\'arrivée des cours officiels.']);
     if (m.pend.length && !S.quotes) notes.push(['warn', 'alert', '<b>Cours du moment indisponibles.</b> Nouvel essai chaque minute.']);
     if (!goldRatio()) notes.push(['warn', 'alert', '<b>Or : niveaux sur le contrat à terme</b> (cours au comptant indisponibles). Sur MT5, l\'or au comptant cote un peu plus bas : attends le prochain rafraîchissement.']);
@@ -526,6 +565,11 @@
     $('s-info').innerHTML = '<h2>À savoir ce soir</h2><ul class="notes">' + notes.map(function (x) { return '<li class="' + x[0] + '">' + ico(x[1]) + '<span>' + x[2] + '</span></li>'; }).join('') + '</ul>';
   }
   document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-start]');
+    if (!b) return;
+    cfg.start = b.dataset.start; store.set('cfg', cfg); recompute(); render(); toast('Compte démarré le ' + shortDay(dn(cfg.start)));
+  });
+  document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-done]');
     if (!b) return;
     var k = b.dataset.done;
@@ -538,6 +582,8 @@
   /* ---- Positions ---- */
   function renderPos() {
     var run = S.run || S.off, t = run.T - 1, day = dayOf(run, t), html = '';
+    if (!cfg.start && S.mom.ph === 'repos') { $('p-grid').innerHTML = '<article class="card s12 note-card">' + ico('alert') + '<span><b>Compte pas encore démarré : aucune position.</b> Les premiers ordres s\'afficheront dans Ce soir le ' + dot(longDay(S.mom.next)) + '</span></article>'; return; }
+    if (!cfg.start) html += '<article class="card s12 note-card">' + ico('alert') + '<span><b>Compte pas encore démarré.</b> Ci-dessous, les positions prévues après les premiers ordres de ce soir (voir Ce soir).</span></article>';
     ORDER.forEach(function (id) {
       var m = MK[id], r = run.mk[id], U = r.U[t], S1 = r.S[t], C = r.X.c[t], fx = r.X.fx[t], L = cfg.ct[id], re = reentry(run, id, t);
       var st = U.length ? '<span class="state on">En position · ' + U.length + (U.length > 1 ? ' lignes' : ' ligne') + '</span>' : re && re.day ? '<span class="state wait">À l\'écart</span>' : '<span class="state">Sans position</span>';
@@ -733,11 +779,12 @@
   var legend = function (items) { return '<div class="legend">' + items.map(function (x) { return '<span><i class="' + (x[2] || '') + '" style="' + (x[2] === 'dash' ? 'border-color:' : 'background:') + x[0] + '"></i>' + x[1] + '</span>'; }).join('') + '</div>'; };
 
   /* ---------- moteur rejoué sans corrections, pour le bilan et la simulation ---------- */
-  function getRun(size, phase) {
-    var k = size + '|' + phase + '|' + ORDER.map(function (c) { return cfg.ct[c]; }).join(',');
+  /* t0 : premier soir (compte sans position avant) ; compte financé : positions fermées par FundedNext tous les 5 jours de bourse */
+  function getRun(size, phase, t0) {
+    var k = size + '|' + phase + '|' + t0 + '|' + ORDER.map(function (c) { return cfg.ct[c]; }).join(',');
     if (S.runsAt !== S.loadedAt) { S.runs = {}; S.runsAt = S.loadedAt; S.acc = null; }
     if (!S.runs[k]) {
-      var r = E.run(S.D, { size: size, phase: phase, addMode: 'soir', minMove: MIN_MOVE, lot: cfg.ct }), T = r.T, R = new Float64Array(T), RL = new Float64Array(T);
+      var r = E.run(S.D, { size: size, phase: phase, addMode: 'soir', minMove: MIN_MOVE, lot: cfg.ct, t0: t0, cycle: phase === 'finance' }), T = r.T, R = new Float64Array(T), RL = new Float64Array(T);
       for (var t = 1; t < T; t++) { R[t] = (r.EQ[t] - r.EQ[t - 1]) / size; RL[t] = Math.min(0, (r.EL[t] - r.EQ[t - 1]) / size); }
       r.R = R; r.RL = RL; S.runs[k] = r;
     }
@@ -755,11 +802,12 @@
     return (run._tr = out);
   }
   var rOf = function (x) { return x.risk > 0 ? x.pnl / x.risk : 0; };
+  var WHY = { cycle: 'fin de cycle', fin: 'objectif atteint', crame: 'compte cramé' };
   function tradeRow(x, tag) {
     var days = S.D.days, R = rOf(x), d0 = days[x.t0], d1 = x.t1 === null ? null : days[x.t1];
     return '<div class="trd"><span class="mdot ' + x.id + '"></span><div><b>' + esc(MK[x.id].n) + '</b>' + (tag ? ' <span class="sym">' + tag + '</span>' : '') +
       '<span class="d">' + shortDay(d0) + ' ' + yearOf(d0) + ' → ' + (d1 === null ? 'en cours' : shortDay(d1) + (yearOf(d1) !== yearOf(d0) ? ' ' + yearOf(d1) : '')) +
-      (x.adds ? ' · ' + x.adds + ' renfort' + (x.adds > 1 ? 's' : '') : '') + (x.t1 !== null ? ' · ' + (x.t1 - x.t0) + ' séances' : '') + '</span></div>' +
+      (x.adds ? ' · ' + x.adds + ' renfort' + (x.adds > 1 ? 's' : '') : '') + (x.t1 !== null ? ' · ' + (x.t1 - x.t0) + ' séance' + (x.t1 - x.t0 > 1 ? 's' : '') : '') + (WHY[x.why] ? ' · ' + WHY[x.why] : '') + '</span></div>' +
       '<div class="v ' + (x.pnl >= 0 ? 'pos' : 'neg') + '">' + sUsd(x.pnl) + '<small>' + (R >= 0 ? '+' : '−') + nf(Math.abs(R), 1) + ' mise' + (Math.abs(R) >= 2 ? 's' : '') + '</small></div></div>';
   }
   var median = function (a) { var b = a.slice().sort(function (x, y) { return x - y; }), k = b.length; return k ? (k % 2 ? b[(k - 1) / 2] : (b[k / 2 - 1] + b[k / 2]) / 2) : 0; };
@@ -768,30 +816,31 @@
   var periodTxt = function (i0) { return 'depuis le ' + fullDay(S.D.days[Math.min(S.D.days.length - 1, i0 + 1)]); };   // i0 : clôture de départ
 
   /* ---- Bilan ---- */
-  /* comptes 1-Step achetés chaque semaine depuis 2009, gardés 4 ans (labo : mêmes règles, LISEZMOI 4.93) */
+  /* comptes 1-Step achetés toutes les 2 semaines depuis 2009, gardés 4 ans : chaque compte démarre sans position (moteur relancé),
+     règles FundedNext 2026 du compte financé (positions fermées tous les 5 jours de bourse, risque 3 % au plus) */
   function accStarts() {
     var key = cfg.size + '|' + cfg.swap + '|' + ORDER.map(function (c) { return cfg.ct[c]; }).join(',');
     if (S.acc && S.acc.key === key) return S.acc;
-    var C = getRun(cfg.size, 'challenge'), F = getRun(cfg.size, 'finance'), days = S.D.days, n = days.length, f = fee(), out = [];
+    var days = S.D.days, n = days.length, f = fee(), out = [];
     var s0 = Math.max(25, days.findIndex(function (d) { return yearOf(d) >= 2009; }));
-    for (var s = s0, e = s0; s < n; s += 5) {
+    for (var s = s0, e = s0; s < n; s += 10) {
       while (e < n && days[e] < days[s] + 1461) e++;
       if (e >= n) break;
-      var sim = E.onestep(F.R, F.RL, s, e, cfg.size, f, false, { r: C.R, rl: C.RL }, 5);
+      var sim = E.accounts(S.D, { size: cfg.size, fee: f, s0: s, e0: e, cycle: true, lot: cfg.ct, addMode: 'soir', minMove: MIN_MOVE });
       var ok = sim.events.filter(function (x) { return x.type === 'reussite'; })[0];
       out.push({ s: s, net: sim.net + sim.rest, burnt: sim.burnt, pass: ok ? ok.t - s : null, paid: sim.paid });
     }
     return (S.acc = { key: key, list: out });
   }
-  var LAB = [[2012, 2016, 8168, 4.2], [2017, 2022, 9666, 4.9], [2020, 2022, 12262, 5.0]];   // 1-Step 50k, vrais prix MT5 (labo 4.94 : décisions de l'appli exécutées sur les M5 FundedNext)
   function renderBilan() {
     var ph = S.bphase || cfg.phase, per = S.bper || '2020', days = S.D.days;
     segBtns('b-phase', [['challenge', 'Réglage challenge · 3,5 %'], ['finance', 'Réglage financé · 1,5 %']], ph, 'data-bphase');
     segBtns('b-per', [['all', 'Depuis 2009'], ['2020', 'Depuis 2020'], ['5', '5 ans'], ['1', '12 mois']], per, 'data-bper');
-    var run = getRun(cfg.size, ph), T = run.T, t1 = T - 1, size = cfg.size, i0;
+    var t1 = days.length - 1, size = cfg.size, i0;
     if (per === 'all' || per === '2020') { var y0 = per === 'all' ? 2009 : 2020; i0 = days.findIndex(function (d) { return yearOf(d) >= y0; }); }
     else { var cut = days[t1] - 365 * +per; i0 = days.findIndex(function (d) { return d >= cut; }); }
     i0 = Math.max(25, i0 - 1);
+    var run = getRun(cfg.size, ph, i0), T = run.T;                    // compte sans position au début de la période
     var n = t1 - i0 + 1, xd = days.slice(i0, t1 + 1), eq = [], dd = [], pk = 0, mdd = 0, mddT = i0, worst = 0, worstT = i0, n3 = 0;
     for (var t = i0; t <= t1; t++) {
       var v = run.EQ[t] - run.EQ[i0]; eq.push(v); pk = Math.max(pk, v); dd.push(v - pk);
@@ -801,10 +850,10 @@
     var gain = eq[n - 1], yrs = n / 252, tr = tradesOf(run).filter(function (x) { return x.t0 > i0; }), closed = tr.filter(function (x) { return x.t1 !== null; });
     var wins = closed.filter(function (x) { return x.pnl > 0; }), loss = closed.filter(function (x) { return x.pnl <= 0; });
     var avgR = function (a) { return a.length ? a.reduce(function (s, x) { return s + rOf(x); }, 0) / a.length : 0; };
-    var phTxt = ph === 'challenge' ? 'réglage challenge (risque 3,5 %)' : 'réglage financé (risque 1,5 %)';
+    var phTxt = ph === 'challenge' ? 'réglage challenge (risque 3,5 %)' : 'réglage financé (risque 1,5 %, positions fermées tous les 5 jours)';
     $('b-hero').innerHTML = '<div class="card-head"><h3>Le moteur ' + periodTxt(i0) + '</h3><span class="small">' + usd(size) + ', ' + phTxt + '</span></div>' +
       '<div class="count">' + sUsd(gain) + '<small>' + (gain >= 0 ? '+' : '−') + upct(Math.abs(gain) / size, 0) + ' du compte</small></div>' +
-      '<p>Gains et pertes du moteur seul, sans les règles du compte (seuil de perte, retraits) : un compte qui garderait tout. Les comptes FundedNext réels sont plus bas, dans « Comptes 1-Step ».' +
+      '<p>Le moteur seul, parti sans position au début de la période, sans les règles du compte (seuil de perte, retraits) : un compte qui garderait tout.' + (ph === 'finance' ? ' Comme sur un compte financé FundedNext, toutes les positions sont fermées à la fin de chaque cycle de 5 jours de bourse.' : '') + ' Les comptes FundedNext réels sont plus bas, dans « Comptes 1-Step ».' +
       (yearOf(days[i0 + 1]) < 2020 ? ' <b>Avant 2020, les cours gratuits de l\'or ont des trous</b> (journées sans amplitude) : stops trop serrés et positions trop grosses, ces années-là sont moins fiables.' : '') + '</p>' +
       '<div class="kpis">' +
       '<div><span>Par an</span><b>' + sUsd(gain / Math.max(yrs, 1 / 12)) + '</b><small>' + upct(gain / size / Math.max(yrs, 1 / 12), 1) + ' du compte</small></div>' +
@@ -882,16 +931,21 @@
       '<p class="muted">L\'or porte la moitié du risque, chaque indice un sixième. Gain : résultat du marché sur la période, trades en cours compris.</p>';
 
     // comptes 1-Step
+    if (!S.acc) {                                                      // calcul long (quelques centaines de comptes) : après l'affichage du reste
+      $('b-acc').innerHTML = '<div class="card-head"><h2>Comptes 1-Step : selon la date d\'achat</h2></div><div class="empty">' + ico('sync') + 'Calcul des comptes…</div>';
+      clearTimeout(S.accT); S.accT = setTimeout(function () { accStarts(); if (S.view === 'bilan') renderBilan(); }, 60);
+    } else renderAcc(days);
+
+    // derniers trades
+    var mxT = S.tmax;
+    $('b-trades').innerHTML = '<div class="card-head"><h2>Les trades</h2><span class="small">' + tr.length + ' trades ' + periodTxt(i0) + ', du plus récent au plus ancien</span></div>' +
+      (tr.length ? '<div class="trs">' + tr.slice(0, mxT).map(function (x) { return tradeRow(x); }).join('') + '</div>' + (tr.length > mxT ? '<button class="more-btn" data-tmore>Afficher ' + Math.min(40, tr.length - mxT) + ' trades de plus (' + (tr.length - mxT) + ' restants)</button>' : '')
+        : '<div class="empty">Aucun trade sur la période.</div>');
+  }
+  function renderAcc(days) {
     var A = accStarts(), L = A.list, nets = L.map(function (x) { return x.net; }), pass = L.filter(function (x) { return x.pass !== null; });
-    var inR = function (a, b) { return L.filter(function (x) { var y = yearOf(days[x.s]); return y >= a && y <= b; }); };
-    var fid = '';
-    if (cfg.size === 50000 && cfg.swap) {
-      fid = '<div class="fid"><b>Fiabilité.</b> Ces comptes sont simulés avec les cours de l\'appli. Rejoués sur les vrais prix MT5 de FundedNext (test du labo), ils gagnent à peu près autant mais <b>cramaient plus souvent</b> : les cours de l\'appli ne voient pas les baisses de nuit des indices.' +
-        '<div class="scroll"><table><thead><tr><th>Départs</th><th>Médiane appli</th><th>Médiane MT5</th><th>Cramés appli</th><th>Cramés MT5</th></tr></thead><tbody>' +
-        LAB.map(function (l) { var a = inR(l[0], l[1]); if (!a.length) return ''; return '<tr><td>' + l[0] + '–' + l[1] + '</td><td>' + sUsd(median(a.map(function (x) { return x.net; }))) + '</td><td>' + sUsd(l[2]) + '</td><td>' + nf(a.reduce(function (s, x) { return s + x.burnt; }, 0) / a.length, 1) + '</td><td>' + nf(l[3], 1) + '</td></tr>'; }).join('') +
-        '</tbody></table></div>Pour ton budget, prévois plutôt 5 comptes cramés en 4 ans que 3.</div>';
-    } else fid = '<div class="fid"><b>Fiabilité.</b> Simulé avec les cours de l\'appli. Sur les vrais prix MT5 (test du labo, compte de 50 000 $), les comptes cramaient plus souvent : environ 5 en 4 ans au lieu de 3.</div>';
-    $('b-acc').innerHTML = '<div class="card-head"><h2>Comptes 1-Step : selon la date d\'achat</h2><span class="small">' + L.length + ' comptes achetés chaque semaine depuis ' + (L.length ? yearOf(days[L[0].s]) : '') + ', gardés 4 ans</span></div>' +
+    var fid = '<div class="fid"><b>Fiabilité.</b> Simulé avec les cours de l\'appli. Sur les vrais prix MT5, l\'ancien test du labo (positions gardées des semaines) cramait plus souvent qu\'ici : les cours de l\'appli ne voient pas les baisses de nuit des indices. Le test MT5 avec ces règles est à refaire : <b>compte sur plus de comptes cramés que ce qui est affiché ici</b>.</div>';
+    $('b-acc').innerHTML = '<div class="card-head"><h2>Comptes 1-Step : selon la date d\'achat</h2><span class="small">' + L.length + ' comptes achetés toutes les 2 semaines depuis ' + (L.length ? yearOf(days[L[0].s]) : '') + ', gardés 4 ans</span></div>' +
       '<div class="kpis">' +
       '<div><span>Médiane sur 4 ans</span><b>' + sUsd(median(nets)) + '</b><small>retraits − challenges payés</small></div>' +
       '<div><span>10 % les moins bons</span><b>' + sUsd(quant(nets, 0.1)) + '</b><small>ou moins</small></div>' +
@@ -899,17 +953,11 @@
       '<div><span>Comptes cramés</span><b>' + nf(L.reduce(function (s, x) { return s + x.burnt; }, 0) / Math.max(1, L.length), 1) + '</b><small>en moyenne en 4 ans</small></div>' +
       '<div><span>Compte financé</span><b>' + nf(median(pass.map(function (x) { return x.pass; })) / 21, 1) + ' mois</b><small>après l\'achat (médiane)</small></div></div>' +
       '<p class="sublab">Résultat net sur 4 ans selon la date d\'achat</p><div class="chart" id="b-ac"></div>' + fid +
-      '<p class="muted">Règles FundedNext Stellar 1-Step : challenge à +10 % avec le réglage challenge, puis compte financé au réglage financé ; perte du jour 3 % et perte totale 6 % (au plus bas des 4 marchés en même temps) ; retrait de 80 % des gains tous les 5 jours de bourse, prix du challenge (' + usd(fee(), 2) + ') remboursé au 3e retrait ; compte cramé : nouveau challenge acheté aussitôt.</p>';
+      '<p class="muted">Règles FundedNext Stellar 1-Step (pages d\'aide, juillet–septembre 2026) : chaque compte démarre sans position ; challenge réussi quand le solde atteint +10 % (tout est alors fermé : l\'objectif ne compte que les trades fermés), puis compte financé ouvert la séance suivante ; perte du jour 3 % et perte totale 6 % (au plus bas des 4 marchés en même temps) ; en compte financé, toutes les positions sont fermées à la fin de chaque cycle de 5 jours de bourse, 80 % du gain retiré si le cycle est gagnant, risque au stop plafonné à 2,9 % (règle : 3 % au plus) ; prix du challenge (' + usd(fee(), 2) + ') remboursé au 3e retrait ; compte cramé : nouveau challenge acheté aussitôt.</p>';
     plot($('b-ac'), function (el) {
       lineChart(el, { x: L.map(function (x) { return days[x.s]; }), ys: [{ v: nets, col: 'var(--pos)', w: 2, area: 'var(--blue-bg)' }], h: 200, zero: true, label: 'Résultat net d\'un compte selon sa date d\'achat',
         tip: function (i) { var x = L[i]; return '<b>Acheté le ' + fullDay(days[x.s]) + '</b><br>' + sUsd(x.net) + ' en 4 ans<br><span class="dimt">' + x.burnt + ' compte' + (x.burnt > 1 ? 's' : '') + ' cramé' + (x.burnt > 1 ? 's' : '') + (x.pass !== null ? ' · financé après ' + nf(x.pass / 21, 1) + ' mois' : ' · jamais financé') + '</span>'; } });
     });
-
-    // derniers trades
-    var mxT = S.tmax;
-    $('b-trades').innerHTML = '<div class="card-head"><h2>Les trades</h2><span class="small">' + tr.length + ' trades ' + periodTxt(i0) + ', du plus récent au plus ancien</span></div>' +
-      (tr.length ? '<div class="trs">' + tr.slice(0, mxT).map(function (x) { return tradeRow(x); }).join('') + '</div>' + (tr.length > mxT ? '<button class="more-btn" data-tmore>Afficher ' + Math.min(40, tr.length - mxT) + ' trades de plus (' + (tr.length - mxT) + ' restants)</button>' : '')
-        : '<div class="empty">Aucun trade sur la période.</div>');
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest('[data-bphase]'), b = e.target.closest('[data-bper]'), m = e.target.closest('[data-tmore]');
@@ -919,7 +967,7 @@
   });
 
   /* ---- Simuler ---- */
-  var EVERY_TXT = { 5: 'tous les 5 jours de bourse', 10: 'toutes les 2 semaines', 21: 'tous les mois', 0: 'aucun retrait avant la fin' };
+  var EVERY_TXT = { fn: 'à chaque fin de cycle gagnante', old: 'tous les 5 jours de bourse' };
   function simuSetup() {
     if (S.simuReady) return;
     S.simuReady = true;
@@ -928,10 +976,10 @@
     ['m-start', 'm-end'].forEach(function (id) { $(id).min = ds(days[firstI]); $(id).max = ds(days[n - 1]); });
     $('m-presets').innerHTML = '<span>Acheté il y a</span>' + [1, 2, 3, 5, 10].map(function (y) { return '<button type="button" data-mago="' + y + '">' + y + ' an' + (y > 1 ? 's' : '') + '</button>'; }).join('') +
       '<button type="button" data-mago="2020">janv. 2020</button><button type="button" data-mago="2022">janv. 2022</button>';
-    ['m-size', 'm-start', 'm-end', 'm-every', 'm-swap'].forEach(function (id) {
+    ['m-size', 'm-start', 'm-end', 'm-every', 'm-swap', 'm-rules'].forEach(function (id) {
       $(id).addEventListener('change', function () {
         var M = S.sim;
-        M.size = +$('m-size').value; M.start = $('m-start').value || M.start; M.end = $('m-end').value; M.every = +$('m-every').value; M.swap = $('m-swap').checked;
+        M.size = +$('m-size').value; M.start = $('m-start').value || M.start; M.end = $('m-end').value; M.every = +$('m-every').value; M.swap = $('m-swap').checked; M.rules = $('m-rules').value;
         if (M.end === ds(S.D.days[S.D.days.length - 1])) M.end = '';
         store.set('simu', M); S.smax = 40; renderSimu();
       });
@@ -949,9 +997,10 @@
     simuSetup();
     var M = S.sim || (S.sim = store.get('simu', null) || { size: cfg.size, swap: cfg.swap, start: '2020-01-02', end: '', every: 5 });
     if (!PRICE[M.size]) M.size = 50000;
-    if ([0, 5, 10, 21].indexOf(M.every) < 0) M.every = 5;
+    if (M.every !== 0) M.every = 5;
+    if (M.rules !== 'old') M.rules = 'fn';
     var days = S.D.days, n = days.length, firstI = days.findIndex(function (d) { return yearOf(d) >= 2009; });
-    $('m-size').value = String(M.size); $('m-start').value = M.start; $('m-end').value = M.end || ds(days[n - 1]); $('m-every').value = String(M.every); $('m-swap').checked = !!M.swap;
+    $('m-size').value = String(M.size); $('m-start').value = M.start; $('m-end').value = M.end || ds(days[n - 1]); $('m-every').value = String(M.every); $('m-swap').checked = !!M.swap; $('m-rules').value = M.rules;
     var i0 = Math.max(firstI, days.findIndex(function (d) { return d >= dn(M.start); })), i1 = n - 1;
     if (M.end) { var k = n - 1; while (k > 0 && days[k] > dn(M.end)) k--; i1 = k; }
     var ids = ['m-curve', 'm-cash', 'm-stats', 'm-years', 'm-journey', 'm-trades'];
@@ -961,21 +1010,21 @@
       return;
     }
     ids.forEach(function (id) { $(id).hidden = false; });
-    var size = M.size, price = Math.round(PRICE[size] * (M.swap ? 1.1 : 1) * 100) / 100, F = getRun(size, 'finance'), C = getRun(size, 'challenge'), never = M.every === 0;
-    var sim = E.onestep(F.R, F.RL, i0, i1, size, price, never, { r: C.R, rl: C.RL }, M.every || 5);
+    var size = M.size, price = Math.round(PRICE[size] * (M.swap ? 1.1 : 1) * 100) / 100, never = M.every === 0, fn = M.rules === 'fn';
+    /* chaque compte (challenge, compte financé) démarre sans position : moteur relancé ; règles FundedNext 2026 ou ancienne hypothèse */
+    var sim = E.accounts(S.D, { size: size, fee: price, s0: i0, e0: i1, every: 5, noWithdraw: never, cycle: fn, fcap: fn ? undefined : 0.0435, lot: cfg.ct, addMode: 'soir', minMove: MIN_MOVE });
     var fin = sim.net + (never ? sim.rest : 0), acc = sim.account, len = i1 - i0, months = len / 21, xd = days.slice(i0 + 1, i1 + 1), ev = sim.events;
     var buys = ev.filter(function (e) { return e.type === 'achat'; }), pays = ev.filter(function (e) { return e.type === 'paiement'; }), oks = ev.filter(function (e) { return e.type === 'reussite'; });
     var kos = ev.filter(function (e) { return e.type === 'crame' && e.ph === 1; }).length, fburn = ev.filter(function (e) { return e.type === 'crame' && e.ph === 3; }).length;
-    var pnl = [], low = [];
-    for (var q = 0; q < len; q++) { var t = i0 + 1 + q, ph = q ? sim.phase[q - 1] : 1, src = ph === 1 ? C : F; pnl.push(size * src.R[t]); low.push(size * src.RL[t]); }
+    var pnl = sim.pnl, low = sim.low, q;
     var be = -1; for (q = 0; q < sim.cash.length; q++) if (sim.cash[q] + (never && q === sim.cash.length - 1 ? sim.rest : 0) >= 0) { be = q; break; }
     var state = acc.ph === 1 ? 'challenge en cours, solde ' + usd(acc.eq) + ' (objectif ' + usd(1.1 * size) + ')' : 'compte financé, solde ' + usd(acc.eq) + (never ? '' : ' après le dernier retrait');
     var pl = function (k, w) { return k + ' ' + w + (k > 1 ? 's' : ''); };
-    $('m-hero').innerHTML = '<div class="card-head"><h3>Stellar 1-Step ' + nf(size) + ' $ · du ' + fullDay(days[i0]) + ' au ' + fullDay(days[i1]) + '</h3></div>' +
+    $('m-hero').innerHTML = '<div class="card-head"><h3>Stellar 1-Step ' + nf(size) + ' $ · du ' + fullDay(days[i0]) + ' au ' + fullDay(days[i1]) + '</h3><span class="small">' + (fn ? 'règles FundedNext 2026' : 'ancienne hypothèse : positions gardées') + '</span></div>' +
       '<div class="count">' + sUsd(fin) + '<small>' + (never ? 'net si tout est retiré le ' + fullDay(days[i1]) : 'net : retraits reçus − challenges payés') + '</small></div>' +
       '<p>' + pl(buys.length, 'challenge') + ' acheté' + (buys.length > 1 ? 's' : '') + ' à ' + usd(price, 2) + ' (' + usd(sim.fees) + ') : ' + oks.length + ' réussi' + (oks.length > 1 ? 's' : '') + ', ' + kos + ' raté' + (kos > 1 ? 's' : '') +
       (fburn ? ', ' + pl(fburn, 'compte') + ' financé' + (fburn > 1 ? 's' : '') + ' cramé' + (fburn > 1 ? 's' : '') : '') + '. ' +
-      (never ? '' : pl(pays.length, 'retrait') + ' (' + EVERY_TXT[M.every] + ') pour ' + usd(sim.paid) + ' reçus. ') + 'À la fin : ' + state + '.' + (!never && sim.rest > 0 ? ' Encore ' + usd(sim.rest) + ' à retirer.' : '') + '</p>' +
+      (never ? '' : pl(pays.length, 'retrait') + ' (' + EVERY_TXT[M.rules] + ') pour ' + usd(sim.paid) + ' reçus. ') + 'À la fin : ' + state + '.' + (!never && sim.rest > 0 ? ' Encore ' + usd(sim.rest) + ' à retirer.' : '') + '</p>' +
       '<div class="kpis"><div><span>Durée</span><b>' + (months >= 24 ? nf(months / 12, 1) + ' ans' : nf(months, 0) + ' mois') + '</b></div>' +
       '<div><span>Rentabilisé</span><b>' + (be >= 0 ? shortDay(xd[be]) + ' ' + yearOf(xd[be]) : 'pas encore') + '</b></div>' +
       '<div><span>Par mois</span><b>' + sUsd(fin / Math.max(1, months)) + '</b></div>' +
@@ -1028,7 +1077,7 @@
       '</tbody></table></div><p class="muted">Trading : gains et pertes du moteur sur le compte de l\'année. Les gains d\'un challenge ne se retirent pas ; ceux du compte financé se retirent à 80 %.</p>';
 
     // parcours
-    var rev = ev.slice().reverse(), evRow = function (e) {
+    var rev = ev.filter(function (e) { return e.type !== 'cycle'; }).reverse(), evRow = function (e) {
       var d = days[Math.min(n - 1, e.t)];
       if (e.type === 'paiement') return '<div class="e pay"><span class="i">' + ico('cash') + '</span><span>Retrait n° ' + e.n + '<small>' + fullDay(d) + ' · 80 % de ' + usd(e.gross) + (e.refund ? ' + challenge remboursé' : '') + '</small></span><span class="a pos">' + sUsd(e.v) + '</span></div>';
       if (e.type === 'achat') return '<div class="e buy"><span class="i">' + ico('cart') + '</span><span>Achat du challenge<small>' + fullDay(d) + '</small></span><span class="a">' + sUsd(e.v) + '</span></div>';
@@ -1039,20 +1088,20 @@
       (rev.length > 8 ? '<details class="jr-more"><summary>Voir tout le parcours (' + rev.length + ' étapes)</summary><div class="jr">' + rev.slice(8).map(evRow).join('') + '</div></details>' : '');
 
     // trades de la période, pris dans le moteur de l'étape où ils ont été ouverts
-    var Lt = [];
-    [[C, 1, 'challenge'], [F, 3, 'financé']].forEach(function (x) {
-      tradesOf(x[0]).forEach(function (tr) { if (tr.t0 > i0 && tr.t0 <= i1 && sim.phase[tr.t0 - i0 - 1] === x[1]) Lt.push({ tr: tr, tag: x[2] }); });
-    });
-    Lt.sort(function (p1, p2) { return p2.tr.t0 - p1.tr.t0; });
+    var Lt = sim.trades.map(function (x) { return { tr: x, tag: x.ph === 1 ? 'challenge' : 'financé' }; });
+    Lt.sort(function (p1, p2) { return p2.tr.t0 - p1.tr.t0 || ORDER.indexOf(p1.tr.id) - ORDER.indexOf(p2.tr.id); });
     var cl = Lt.filter(function (o) { return o.tr.t1 !== null && o.tr.t1 <= i1; }), win = cl.filter(function (o) { return o.tr.pnl > 0; }).length, mxs = S.smax;
     $('m-trades').innerHTML = '<div class="card-head"><h2>Les trades de la période</h2><span class="small">' + Lt.length + ' trades · ' + (cl.length ? Math.round(win / cl.length * 100) : 0) + ' % gagnants</span></div>' +
       (Lt.length ? '<div class="trs">' + Lt.slice(0, mxs).map(function (o) { return tradeRow(o.tr, o.tag); }).join('') + '</div>' + (Lt.length > mxs ? '<button class="more-btn" data-smore>Afficher ' + Math.min(40, Lt.length - mxs) + ' trades de plus (' + (Lt.length - mxs) + ' restants)</button>' : '') : '<div class="empty">Aucun trade.</div>') +
-      '<p class="muted">Chaque trade vient du moteur de l\'étape où il a été ouvert (challenge à 3,5 %, compte financé à 1,5 %). Au passage d\'un compte à l\'autre, le nouveau compte démarre vide : les montants y sont approximatifs.</p>';
+      '<p class="muted">Chaque compte démarre sans position : premiers achats le soir de l\'achat du challenge, ou la séance qui suit sa réussite pour le compte financé. Les trades d\'un compte font son solde, à quelques dizaines de dollars près. ' +
+      (fn ? 'En compte financé, FundedNext ferme les positions à la fin de chaque cycle de 5 jours de bourse : le moteur rachète le soir suivant.' : 'Ancienne hypothèse : positions gardées des semaines en compte financé, ce que les règles FundedNext 2026 ne permettent pas.') + '</p>';
   }
 
   /* ---- Compte ---- */
   function renderCompte() {
-    $('c-phase').value = cfg.phase; $('c-size').value = String(cfg.size); $('c-swap').checked = !!cfg.swap;
+    $('c-phase').value = cfg.phase; $('c-size').value = String(cfg.size); $('c-swap').checked = !!cfg.swap; $('c-start').value = cfg.start || ''; $('c-start').max = ds(nyToday());
+    $('c-start-txt').innerHTML = (cfg.start ? 'L\'appli suit ce compte depuis le ' + fullDay(dn(cfg.start)) + ' : positions, stops et renforts calculés à partir de ce soir-là.' : '<b>Compte pas encore démarré :</b> le premier soir, l\'appli donne un achat sur chacun des 4 marchés.') +
+      ' Après un compte cramé, un challenge réussi ou un nouvel achat, le compte repart sans position. <button class="btn" id="c-new" type="button">Nouveau compte : repartir de zéro</button>';
     $('c-price').innerHTML = 'Prix du compte : <b>' + usd(fee(), 2) + '</b>' + (cfg.swap ? ' (dont 10 % pour l\'option Swap-Free)' : '') + ', remboursé au 3e retrait. Prix publics de novembre 2026 : vérifie sur le site de FundedNext avant d\'acheter.' +
       (cfg.size < 25000 ? '<br>Sur un petit compte, les positions du DAX et les renforts tombent souvent sous 0,01 lot : le résultat s\'écarte du moteur. 50 000 $ conseillé.' : '');
     if (!$('c-ct').dataset.built) {
@@ -1065,7 +1114,8 @@
       ['var(--m-or)', 'Toujours acheteur', 'Sur l\'or (moitié du risque) et sur le S&P 500, le Dow Jones et le DAX (un sixième chacun). Le moteur ne prédit rien : il reste acheté et laisse le stop décider de la sortie.'],
       ['var(--accent)', 'Stop suiveur', 'À l\'achat, stop à 2 ATR sous le cours (2 fois l\'amplitude moyenne d\'une journée sur 20 séances). Chaque soir, le stop remonte à 2 ATR sous la plus haute clôture depuis l\'achat ; il ne baisse jamais.'],
       ['var(--m-us500)', 'Renforts', 'Un ordre Buy Stop attend un peu au-dessus du dernier achat (0,5 écart type quotidien). S\'il se déclenche, le suivant est posé le soir. Deux renforts au plus, même stop pour toutes les lignes.'],
-      ['var(--m-de40)', 'Taille', 'Chaque achat risque une part fixe du compte jusqu\'au stop : ' + upct(ph.base, 1) + ' pour l\'achat et ' + upct(ph.add, 2) + ' par renfort (réparti entre les marchés), ' + upct(ph.cap, 2) + ' au plus en tout. Après un stop, 5 séances sans position, puis nouvel achat.']
+      ['var(--m-de40)', 'Taille', 'Chaque achat risque une part fixe du compte jusqu\'au stop : ' + upct(ph.base, 1) + ' pour l\'achat et ' + upct(ph.add, 2) + ' par renfort (réparti entre les marchés), ' + upct(ph.cap, 2) + ' au plus en tout. Après un stop, 5 séances sans position, puis nouvel achat.'],
+      ['var(--m-us30)', 'Règles FundedNext', 'Chaque compte démarre sans position : le premier soir, un achat sur chacun des 4 marchés. Challenge : l\'objectif de +10 % ne compte que les trades fermés, donc tout fermer dès que l\'équité l\'atteint. Compte financé : FundedNext ferme toutes les positions à la fin de chaque cycle de 5 jours de bourse (le moteur rachète le soir suivant) et limite le risque à 3 % du compte à tout moment (pages d\'aide FundedNext, juillet–septembre 2026 : à revérifier avant d\'acheter).']
     ].map(function (x) { return '<div class="m"><i style="background:' + x[0] + '"></i><span><b>' + x[1] + '.</b> ' + x[2] + '</span></div>'; }).join('');
     $('c-gloss').innerHTML = [
       ['Lot', 'Unité de taille dans MT5. Un lot d\'indice vaut 10 fois l\'indice ; un lot d\'or 100 onces.'],
@@ -1079,11 +1129,12 @@
     $('c-fixes').innerHTML = nf2 ? nf2 + ' correction' + (nf2 > 1 ? 's' : '') + ' de MT5 enregistrée' + (nf2 > 1 ? 's' : '') + ' sur ce téléphone. <button class="btn" id="c-unfix" type="button">Tout effacer</button>' : '';
     $('c-version').textContent = 'Parachute · ' + VERSION + ' · cours officiels mis à jour le ' + (S.updated ? new Date(S.updated).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
   }
-  ['c-phase', 'c-size', 'c-swap'].forEach(function (id) {
+  ['c-phase', 'c-size', 'c-swap', 'c-start'].forEach(function (id) {
     $(id).addEventListener('change', function () {
-      if ($('c-phase').value !== cfg.phase) cfg.phaseSince = ds(nyToday());
+      var reset = $('c-phase').value !== cfg.phase || +$('c-size').value !== cfg.size;   // autre compte : il démarre sans position
       cfg.phase = $('c-phase').value; cfg.size = +$('c-size').value; cfg.swap = $('c-swap').checked;
-      store.set('cfg', cfg); recompute(); render(); toast('Réglage enregistré');
+      cfg.start = reset ? null : $('c-start').value || null;
+      store.set('cfg', cfg); recompute(); render(); toast(reset ? 'Nouveau compte : il démarre sans position' : 'Réglage enregistré');
     });
   });
   document.addEventListener('change', function (e) {
@@ -1092,6 +1143,7 @@
     else i.value = cfg.ct[i.dataset.ct];
   });
   document.addEventListener('click', function (e) {
+    if (e.target.closest('#c-new') && confirm('Repartir de zéro ? L\'appli considère que ce compte n\'a aucune position : premiers achats au prochain soir.')) { cfg.start = null; store.set('cfg', cfg); recompute(); render(); toast('Nouveau compte : il démarre sans position'); }
     if (e.target.closest('#c-unfix') && confirm('Effacer toutes les corrections de MT5 enregistrées sur ce téléphone ?')) { fixes = {}; store.set('fix', fixes); recompute(); render(); }
   });
   var tt = null;

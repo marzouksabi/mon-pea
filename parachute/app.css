@@ -410,3 +410,11 @@ details.jr-more summary{cursor:pointer;font-size:13px;font-weight:650;color:var(
   .brand span{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* compte neuf : confirmation des premiers ordres */
+.startbox{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding:14px 16px;border-radius:14px;background:var(--acc-soft);border:1px solid var(--line)}
+.startbox span{font-size:14px;color:var(--ink-2);flex:1 1 220px}
+.btn.acc{background:var(--acc);color:#111727;border-color:transparent;font-weight:700;display:inline-flex;align-items:center;gap:8px}
+.btn.acc svg{width:16px;height:16px}
+.note-card{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--ink-2)}
+.note-card svg{flex:0 0 auto;width:20px;height:20px;color:var(--warn,#b26b00)}
