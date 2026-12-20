@@ -70,7 +70,10 @@
   /* un marché, séance par séance ; X : séries {o, h, l, c, fx} de longueur T ; bud : {base, add, cap} en dollars ; opts.fix : corrections {t: type} ;
      opts.t0 : premier soir du compte (aucune position avant : un compte neuf achète ce soir-là) ; opts.lite : sans historique (comptes simulés) ;
      opts.cyc : {t0, len} cycles du compte financé FundedNext : à la fin de chaque cycle (soirs t0 + len - 1, t0 + 2 len - 1, ...), FundedNext ferme
-     toutes les positions (ici au cours du soir) ; aucun achat ce soir-là ; le moteur rachète le soir suivant, premier jour du cycle suivant */
+     toutes les positions (ici au cours du soir) ; aucun achat ce soir-là ; le moteur rachète le soir suivant, premier jour du cycle suivant.
+     opts.cyc.midi : rachat le lendemain de la fin du cycle pendant la journée au lieu du soir (labo 4.96 : midi, entre 10 h 30 et 16 h) ;
+     'auto' (simulations : au cours d'ouverture de la séance, seul prix de la journée connu dans les cours quotidiens) ou
+     { t: { id: { px, S, q } } } (compte réel : rachats notés dans l'appli ; px seul ou {} : au cours du moment C[t], aperçu) */
   function market(mk, X, bud, opts) {
     var T = X.c.length, O = X.o, H = X.h, L = X.l, C = X.c, FX = X.fx, LOT = mk.lot, SP = mk.sp, SLIP = mk.slip, COMM = mk.comm, lite = !!opts.lite;
     var KA = opts.katr === false ? 1 : (opts.katr || KATR)[mk.id] || 1, MIN = opts.minMove || 0, nmove = 0, t0 = Math.max(1, opts.t0 || 1);
@@ -109,10 +112,24 @@
       SS[t] = units.length ? S : NaN; NX[t] = units.length && units.length < MAXU ? nxt : NaN; NQ[t] = units.length && units.length < MAXU && isFinite(nxt) ? nq : 0; EX[t] = units.length ? ext : NaN;
     };
     function step(t) {
-      var p = t, f = fix[t];
+      var p = t, f = fix[t], mid = false;
+      if (CY && CY.midi && !units.length && t > CY.t0 && (t - CY.t0) % CY.len === 0 && t - lastStop >= WAIT && ATR[t - 1] > 0 && SD[t - 1] > 0) {
+        var rec = CY.midi === 'auto' ? { px: O[t] } : (CY.midi[t] || {})[mk.id];
+        if (rec) {                                                   // rachat du lendemain de la fin du cycle, pendant la journée
+          var pxm = rec.px > 0 ? rec.px : C[t], askm = pxm + SP + SLIP, Sm = rec.S > 0 ? rec.S : pxm - MATR * ATR[t - 1];
+          var qm0 = rec.q > 0 ? rec.q : (askm > Sm ? lots(bud.base, askm - Sm, 0, FX[t]) : 0);
+          if (qm0 > 0 && askm > Sm) {
+            S = Sm; units = [{ q: qm0, e: askm, t: t }]; buyCost(qm0, askm, t); ext = pxm;
+            cur = { t0: t, px0: askm, S0: S, q0: qm0, adds: 0, pnl: -COMM * qm0 * LOT * askm * FX[t], risk0: qm0 * LOT * (askm - S) * FX[t], midi: true };
+            setNext(askm, SD[t - 1], FX[t]);
+            ev.push({ t: t, type: 'open', q: qm0, px: askm, raw: pxm, S: S, midi: true, nxt: nxt, nq: nq });
+            mid = CY.midi !== 'auto';                                 // compte réel : l'heure des extrêmes du jour est inconnue
+          }
+        }
+      }
       if (units.length) {
-        var hitAdd = isFinite(nxt) && units.length < MAXU && (f === 'add' || (f !== 'noadd' && H[p] + SP >= nxt));
-        var hitStop = f === 'stop' || (f !== 'nostop' && L[p] <= S);
+        var hitAdd = isFinite(nxt) && units.length < MAXU && (f === 'add' || (f !== 'noadd' && !mid && H[p] + SP >= nxt));
+        var hitStop = f === 'stop' || (f !== 'nostop' && (mid ? C[p] <= S : L[p] <= S));
         if (hitAdd) {
           var fill = Math.max(O[p] + SP, nxt) + SLIP, fx = FX[p], qa = 0;
           if (freeze) qa = fill > S ? nq : 0;
@@ -124,7 +141,7 @@
           } else { nxt = Infinity; nq = 0; }
         }
         if (hitStop) {
-          var px = Math.min(O[p], S) - SLIP;
+          var px = Math.min(mid ? C[p] : O[p], S) - SLIP;
           ev.push({ t: p, type: 'stop', px: px, S: S, q: units.reduce(function (a, u) { return a + u.q; }, 0) });
           closeAll(px, p, 'stop'); lastStop = t;
         }
@@ -209,7 +226,8 @@
      fix ({ id: { t: 'stop' | 'nostop' | 'add' | 'noadd' } }), addMode ('soir' par défaut, 'labo', 'pose'), katr (false : ATR brut),
      minMove (stop remonté seulement s'il gagne au moins minMove ATR), lot ({ id: taille du contrat }),
      t0 (premier soir du compte : aucune position avant ; défaut : depuis le début des cours), t1 (dernier jour calculé),
-     cycle (compte financé : positions fermées par FundedNext tous les 5 jours de bourse à partir de t0) */
+     cycle (compte financé : positions fermées par FundedNext tous les 5 jours de bourse à partir de t0),
+     midi (avec cycle : rachat du lendemain pendant la journée, 'auto' ou rachats notés, voir market) */
   function run(D, opts) {
     opts = opts || {};
     var size = opts.size || 50000, ph = PHASES[opts.phase] || PHASES.challenge, SER = series(D, opts.extra);
@@ -217,7 +235,7 @@
     MKTS.forEach(function (mk0) {
       var mk = withLot(mk0, opts.lot), X = SER.X[mk.id];
       var r = runMarket(mk, X, budget(mk, ph, size), { fix: (opts.fix || {})[mk.id], addMode: opts.addMode, katr: opts.katr, minMove: opts.minMove, t0: opts.t0, t1: opts.t1,
-        cyc: opts.cycle ? { t0: opts.t0 || 1, len: CYCLE } : null });
+        cyc: opts.cycle ? { t0: opts.t0 || 1, len: CYCLE, midi: opts.midi || null } : null });
       r.X = X; out.mk[mk.id] = r;
       for (var t = 0; t < T; t++) { total[t] += r.EQ[t]; low[t] += r.EL[t]; }
     });
@@ -236,14 +254,14 @@
        Sans o.cycle (ancienne hypothèse) : positions gardées, retrait de 80 % du gain (positions comprises) tous les `every` jours ;
      - o.fcap : risque total au stop du compte financé (règle 2026 : 3 % au plus à tout moment) ; défaut : réglage financé (4,35 %).
      Prix du challenge remboursé au 3e retrait. o : size, fee, s0 (jour d'achat), e0 (dernier jour), every, noWithdraw, cycle, fcap,
-     delay, lot, addMode, minMove, katr. Tableaux du jour s0 + 1 au jour e0 (comme onestep). */
+     delay, lot, addMode, minMove, katr, midi (rachat du lendemain de fin de cycle pendant la journée). Tableaux du jour s0 + 1 au jour e0. */
   function accounts(D, o) {
     var size = o.size || 50000, fee = o.fee, every = o.every || 5, s0 = o.s0, e0 = o.e0, delay = o.delay === undefined ? 1 : o.delay, SER = series(D, []), CYC = CYCLE;
     var paid = 0, fees = fee, burnt = 0, passed = 0, kept = 0, ev = [{ t: s0, type: 'achat', v: -fee }], bal = [], phase = [], cash = [], pnlA = [], lowA = [], trades = [], nacc = 0, a, M;
     var mks = MKTS.map(function (mk) { return withLot(mk, o.lot); });
     var PF = o.fcap ? Object.assign({}, PHASES.finance, { cap: o.fcap }) : PHASES.finance;
     var open = function (ph, t0) {                                  // nouveau compte : 4 marchés sans position, premier soir t0
-      var P = ph === 1 ? PHASES.challenge : PF, cyc = ph === 3 && o.cycle ? { t0: t0, len: CYC } : null;
+      var P = ph === 1 ? PHASES.challenge : PF, cyc = ph === 3 && o.cycle ? { t0: t0, len: CYC, midi: o.midi ? 'auto' : null } : null;
       a = { ph: ph, eq: size, prev: size, wd: 0, days: 0, next: ph === 3 ? t0 - delay + every : 0, n: 0, k: ++nacc, t0: t0, cyc: cyc };
       M = mks.map(function (mk) { return market(mk, SER.X[mk.id], budget(mk, P, size), { t0: t0, addMode: o.addMode, minMove: o.minMove, katr: o.katr, lite: true, cyc: cyc }); });
     };
