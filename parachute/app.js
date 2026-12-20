@@ -306,16 +306,20 @@
     });
     return { cards: cards, info: [] };
   }
+  /* Règle FundedNext : perte du jour = trades fermés du jour + résultat des positions ouvertes (depuis leur prix d'entrée), donc depuis le
+     solde fermé du matin : un gain latent rendu ne compte pas, une perte latente gardée la nuit compte en entier le lendemain.
+     day : perte si tous les stops sont touchés demain (par marché, un marché gagnant ne compense pas un perdant) ; now : depuis le cours
+     de ce soir (gains latents rendus compris) ; flo : résultat latent de ce soir. */
   function riskAt(run, t) {
-    var ent = 0, now = 0, n = 0, gross = 0, by = {};
+    var day = 0, now = 0, flo = 0, n = 0, gross = 0, by = {};
     ORDER.forEach(function (id) {
-      var r = run.mk[id], U = r.U[t], S1 = r.S[t], fx = r.X.fx[t], C = r.X.c[t], L = cfg.ct[id], b = 0;
+      var r = run.mk[id], U = r.U[t], S1 = r.S[t], fx = r.X.fx[t], C = r.X.c[t], L = cfg.ct[id], b = 0, d = 0;
       if (!U.length) return;
       n++;
-      U.forEach(function (u) { ent += u.q * L * Math.max(0, u.e - S1) * fx; b += u.q * L * Math.max(0, C - S1) * fx; gross += u.q * L * C * fx; });
-      now += b; by[id] = b / cfg.size;
+      U.forEach(function (u) { d += u.q * L * (u.e - S1) * fx; b += u.q * L * Math.max(0, C - S1) * fx; flo += u.q * L * (C - u.e) * fx; gross += u.q * L * C * fx; });
+      d = Math.max(0, d); day += d; now += b; by[id] = d / cfg.size;
     });
-    return { ent: ent / cfg.size, now: now / cfg.size, n: n, gross: gross / cfg.size, by: by };
+    return { day: day / cfg.size, ent: day / cfg.size, now: now / cfg.size, flo: flo / cfg.size, n: n, gross: gross / cfg.size, by: by };
   }
   function cycleEnd(run, t) {                                         // compte financé : dernier soir du cycle FundedNext en cours (index, peut dépasser les cours)
     if (cfg.phase !== 'finance' || t < run.t0) return null;
@@ -543,18 +547,19 @@
     $('s-mk').innerHTML = ORDER.map(function (id) { return mkTile(run, t, id); }).join('');
 
     // risque
-    var rk = riskAt(run, t), top = Math.max(0.04, rk.now * 1.1), segs = '', leg = '';
+    var rk = riskAt(run, t), top = Math.max(0.04, rk.day * 1.1), segs = '', leg = '';
     ORDER.forEach(function (id) {
       var v = rk.by[id] || 0;
       if (v > 0) segs += '<i style="width:' + (v / top * 100).toFixed(2) + '%;background:' + MKC[id] + '"></i>';
       leg += '<span><span class="mdot ' + id + '"></span>' + esc(MK[id].n) + '<b>' + (v > 0 ? upct(v, 2) : '—') + '</b></span>';
     });
-    $('s-risk').innerHTML = '<div class="card-head"><h2>Si tout touche son stop</h2><span class="small">depuis le cours de ce soir</span></div>' +
-      '<div class="rv' + (rk.now > 0.03 ? ' neg' : '') + '">' + upct(rk.now, 2) + '<small>du compte · ' + usd(rk.now * cfg.size) + '</small></div>' +
+    $('s-risk').innerHTML = '<div class="card-head"><h2>Si tout touche son stop</h2><span class="small">perte du jour, depuis le solde du matin</span></div>' +
+      '<div class="rv' + (rk.day > 0.03 ? ' neg' : '') + '">' + upct(rk.day, 2) + '<small>du compte · ' + usd(rk.day * cfg.size) + ' · plafond du réglage ' + upct(PH().cap, 2) + '</small></div>' +
       '<div class="rbar" role="img" aria-label="Perte si tous les stops sont touchés, par marché, face à la limite du jour de 3 %">' + segs + '<span class="lim" style="left:' + (0.03 / top * 100).toFixed(1) + '%"></span></div>' +
       '<div class="rscale"><span class="l" style="left:' + (0.03 / top * 100).toFixed(1) + '%">limite du jour 3 %</span></div>' +
       '<div class="rleg">' + leg + '</div>' +
-      '<dl class="rows"><div><dt>Risque depuis les entrées</dt><dd>' + upct(rk.ent, 2) + ' <span class="small">(plafond ' + upct(PH().cap, 2) + ')</span></dd></div>' +
+      '<dl class="rows"><div><dt>Résultat latent ce soir</dt><dd' + (rk.flo < 0 ? ' class="neg"' : '') + '>' + (rk.flo < 0 ? '−' : '+') + upct(Math.abs(rk.flo), 2) + ' <span class="small">' + (rk.flo < 0 ? '(compté dès demain matin)' : '(un gain latent rendu ne compte pas)') + '</span></dd></div>' +
+      '<div><dt>Depuis le cours de ce soir</dt><dd>' + upct(rk.now, 2) + ' <span class="small">(gains latents rendus compris)</span></dd></div>' +
       '<div><dt>Positions ouvertes</dt><dd>' + rk.n + ' sur 4</dd></div><div><dt>Exposition</dt><dd>' + nf(rk.gross, 2) + ' fois le compte</dd></div></dl>';
 
     // ordres
@@ -599,7 +604,8 @@
       var re = reentry(run, id, t);
       if (re && re.day && !P.info.some(function (x) { return x.id === id && x.kind === 'stop'; })) notes.push(['', 'wait', '<b>' + MK[id].n + ' : à l\'écart jusqu\'au ' + longDay(re.day) + '</b> (stop touché le ' + shortDay(re.stopDay) + ' ; le moteur attend 5 séances avant de racheter).']);
     });
-    if (rk.now > 0.03) notes.push(['warn', 'alert', '<b>Si tous les stops sautaient demain, la journée coûterait ' + upct(rk.now, 2) + '</b>, au-delà de la limite de 3 % du 1-Step. C\'est un risque du réglage testé (rare : tous les marchés touchés le même jour) : ne pas ajouter de position hors moteur.']);
+    if (rk.day > 0.03) notes.push(['warn', 'alert', '<b>Si tous les stops sautaient demain, la journée coûterait ' + upct(rk.day, 2) + '</b> depuis le solde du matin, au-delà de la limite de 3 % du 1-Step. C\'est un risque du réglage testé (tous les marchés à leur stop en même temps) : ne pas ajouter de position hors moteur.']);
+    if (rk.flo <= -0.02) notes.push([rk.flo <= -0.025 ? 'crit' : 'warn', 'alert', '<b>Pertes latentes ce soir : −' + upct(-rk.flo, 2) + ' du compte.</b> FundedNext les compte en entier dans la perte de demain : la journée démarre déjà à −' + upct(-rk.flo, 2) + ', il reste ' + upct(Math.max(0, 0.03 + rk.flo), 2) + ' avant la limite de 3 %. Le moteur en tient compte dans ses simulations ; ne garde aucune position hors moteur.']);
     var le = lastEntry(run);
     if (le >= 0) {
       var gap = Math.round((day - dayOf(run, le)) * 1);
@@ -858,7 +864,9 @@
     if (S.runsAt !== S.loadedAt) { S.runs = {}; S.runsAt = S.loadedAt; S.acc = null; }
     if (!S.runs[k]) {
       var r = E.run(S.D, { size: size, phase: phase, addMode: 'soir', minMove: MIN_MOVE, lot: cfg.ct, t0: t0, cycle: phase === 'finance', midi: phase === 'finance' && cfg.midi ? 'auto' : null }), T = r.T, R = new Float64Array(T), RL = new Float64Array(T);
-      for (var t = 1; t < T; t++) { R[t] = (r.EQ[t] - r.EQ[t - 1]) / size; RL[t] = Math.min(0, (r.EL[t] - r.EQ[t - 1]) / size); }
+      var BK = new Float64Array(T);                               // solde fermé du soir (sans le résultat latent des positions)
+      ORDER.forEach(function (id) { var m = r.mk[id], L = cfg.ct[id]; for (var t = 0; t < T; t++) { var f = 0; (m.U[t] || []).forEach(function (u) { f += u.q * L * (m.X.c[t] - u.e) * m.X.fx[t]; }); BK[t] += m.EQ[t] - f; } });
+      for (var t = 1; t < T; t++) { R[t] = (r.EQ[t] - r.EQ[t - 1]) / size; RL[t] = Math.min(0, (r.EL[t] - BK[t - 1]) / size); }
       r.R = R; r.RL = RL; S.runs[k] = r;
     }
     return S.runs[k];
@@ -901,7 +909,8 @@
       if (e >= n) break;
       var sim = E.accounts(S.D, { size: cfg.size, fee: f, s0: s, e0: e, cycle: true, midi: !!cfg.midi, lot: cfg.ct, addMode: 'soir', minMove: MIN_MOVE });
       var ok = sim.events.filter(function (x) { return x.type === 'reussite'; })[0];
-      out.push({ s: s, net: sim.net + sim.rest, burnt: sim.burnt, pass: ok ? ok.t - s : null, paid: sim.paid });
+      var fp = sim.events.filter(function (x) { return x.type === 'paiement'; })[0], hz = [182, 365, 730, 1096].map(function (h) { var j = s + 1; while (j < e && days[j] < days[s] + h) j++; return sim.cash[j - s - 1]; });
+      out.push({ s: s, net: sim.net + sim.rest, burnt: sim.burnt, pass: ok ? ok.t - s : null, paid: sim.paid, hz: hz, fp: fp ? (days[fp.t] - days[s]) / 30.44 : null });
     }
     return (S.acc = { key: key, list: out });
   }
@@ -934,7 +943,7 @@
       '<div><span>Trades fermés</span><b>' + closed.length + '</b><small>' + (closed.length ? Math.round(wins.length / closed.length * 100) : 0) + ' % gagnants</small></div>' +
       '<div><span>Gagnant moyen</span><b class="pos">+' + nf(avgR(wins), 1) + ' mises</b><small>perdant : ' + nf(avgR(loss), 1).replace('-', '−') + ' mise</small></div>' +
       '<div><span>Pire journée</span><b class="neg">' + upct(worst, 2).replace('-', '−') + '</b><small>' + fullDay(days[worstT]) + '</small></div>' +
-      '<div><span>Jours à −3 % ou pire</span><b>' + n3 + '</b><small>limite du jour du 1-Step</small></div></div>';
+      '<div><span>Jours à −3 % ou pire</span><b>' + n3 + '</b><small>depuis le solde du matin (limite du 1-Step)</small></div></div>';
 
     // gain cumulé et recul
     $('b-curve').innerHTML = '<div class="card-head"><h2>Gain cumulé</h2><span class="small">en dollars, ' + periodTxt(i0) + '</span></div><div class="chart" id="b-eq"></div>' +
@@ -1015,15 +1024,24 @@
       (tr.length ? '<div class="trs">' + tr.slice(0, mxT).map(function (x) { return tradeRow(x); }).join('') + '</div>' + (tr.length > mxT ? '<button class="more-btn" data-tmore>Afficher ' + Math.min(40, tr.length - mxT) + ' trades de plus (' + (tr.length - mxT) + ' restants)</button>' : '')
         : '<div class="empty">Aucun trade sur la période.</div>');
   }
-  var LAB0 = [[2012, 2016, 4371, 4.27], [2017, 2022, 6625, 4.12], [2020, 2022, 7133, 4.01]];   // 1-Step 50k, comptes neufs, règles 2026, vrais prix MT5, rachat le soir (labo 4.95)
-  var LABM = [[2012, 2016, 4799, 4.70], [2017, 2022, 8294, 4.23], [2020, 2022, 10899, 4.15]];  // même chose, rachat le lendemain à 12 h 30 (labo 4.96)
+  var LAB0 = [[2012, 2016, 4734, 3.95], [2017, 2022, 6749, 3.15], [2020, 2022, 7188, 2.78]];   // 1-Step 50k, comptes neufs, règles 2026, vrais prix MT5, rachat le soir (labo 4.98, perte du jour depuis le solde du matin)
+  var LABM = [[2012, 2016, 4749, 4.68], [2017, 2022, 8348, 3.20], [2020, 2022, 11416, 2.88]];  // même chose, rachat le lendemain à 12 h 30 (labo 4.98)
+  function patience(L) {                                            // argent sorti (retraits − challenges) 6 mois, 1, 2, 3 ans après l'achat
+    if (!L.length || !L[0].hz) return '';
+    var H = ['6 mois', '1 an', '2 ans', '3 ans'], fps = L.map(function (x) { return x.fp === null ? 99 : x.fp; });
+    var col = function (j) { var v = L.map(function (x) { return x.hz[j]; }); return { m: median(v), p: v.filter(function (x) { return x < 0; }).length / v.length }; }, C = H.map(function (h, j) { return col(j); });
+    return '<p class="sublab">Combien de temps avant d\'être remboursé</p><div class="scroll"><table class="ptable"><thead><tr><th>Après l\'achat</th>' + H.map(function (h) { return '<th class="r">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      '<tr><td>Achats encore en perte</td>' + C.map(function (c) { return '<td class="r">' + Math.round(c.p * 100) + ' %</td>'; }).join('') + '</tr>' +
+      '<tr><td>Retraits − challenges (médiane)</td>' + C.map(function (c) { return '<td class="r">' + sUsd(c.m) + '</td>'; }).join('') + '</tr></tbody></table></div>' +
+      '<p class="muted">Premier retrait ' + nf(median(fps), 0) + ' mois après l\'achat en médiane ; un achat sur quatre attend plus de ' + nf(quant(fps, 0.75), 0) + ' mois. Une première année sans retrait arrive souvent : le moteur perd par petites touches quand les marchés font du sur-place et gagne quand une tendance s\'installe.</p>';
+  }
   function renderAcc(days) {
     var A = accStarts(), L = A.list, nets = L.map(function (x) { return x.net; }), pass = L.filter(function (x) { return x.pass !== null; });
     var inR = function (a, b) { return L.filter(function (x) { var y = yearOf(days[x.s]); return y >= a && y <= b; }); };
-    var fid = '<div class="fid"><b>Fiabilité.</b> Simulé avec les cours de l\'appli. Rejoués sur les vrais prix MT5 de FundedNext (labo, mêmes règles, comptes neufs), ces comptes <b>gagnent en général moins et cramaient plus souvent</b> : les cours de l\'appli ne voient pas les baisses de nuit des indices.' +
+    var fid = '<div class="fid"><b>Fiabilité.</b> Simulé avec les cours de l\'appli. Rejoués sur les vrais prix MT5 de FundedNext (labo, mêmes règles, comptes neufs), les résultats diffèrent, <b>surtout pour les achats de 2012–2016 (moins de gain, plus de comptes cramés)</b> : les cours de l\'appli ne voient pas les baisses de nuit des indices.' +
       (cfg.size === 50000 && cfg.swap ? '<div class="scroll"><table><thead><tr><th>Achats</th><th>Médiane appli</th><th>Médiane MT5</th><th>Cramés appli</th><th>Cramés MT5</th></tr></thead><tbody>' +
         (cfg.midi ? LABM : LAB0).map(function (l) { var a = inR(l[0], l[1]); if (!a.length) return ''; return '<tr><td>' + l[0] + '–' + l[1] + '</td><td>' + sUsd(median(a.map(function (x) { return x.net; }))) + '</td><td>' + sUsd(l[2]) + '</td><td>' + nf(a.reduce(function (s2, x) { return s2 + x.burnt; }, 0) / a.length, 1) + '</td><td>' + nf(l[3], 1) + '</td></tr>'; }).join('') +
-        '</tbody></table></div>' : '') + 'Pour ton budget, garde les chiffres MT5 : environ ' + (cfg.midi ? '4 à 5' : '4') + ' comptes cramés en 4 ans.</div>';
+        '</tbody></table></div>' : '') + 'Pour ton budget, garde les chiffres MT5 : environ ' + (cfg.midi ? '3 à 5' : '3 à 4') + ' comptes cramés en 4 ans.</div>';
     $('b-acc').innerHTML = '<div class="card-head"><h2>Comptes 1-Step : selon la date d\'achat</h2><span class="small">' + L.length + ' comptes achetés toutes les 2 semaines depuis ' + (L.length ? yearOf(days[L[0].s]) : '') + ', gardés 4 ans</span></div>' +
       '<div class="kpis">' +
       '<div><span>Médiane sur 4 ans</span><b>' + sUsd(median(nets)) + '</b><small>retraits − challenges payés</small></div>' +
@@ -1031,8 +1049,8 @@
       '<div><span>Départs perdants</span><b>' + Math.round(nets.filter(function (x) { return x < 0; }).length / Math.max(1, nets.length) * 100) + ' %</b><small>sur 4 ans</small></div>' +
       '<div><span>Comptes cramés</span><b>' + nf(L.reduce(function (s, x) { return s + x.burnt; }, 0) / Math.max(1, L.length), 1) + '</b><small>en moyenne en 4 ans</small></div>' +
       '<div><span>Compte financé</span><b>' + nf(median(pass.map(function (x) { return x.pass; })) / 21, 1) + ' mois</b><small>après l\'achat (médiane)</small></div></div>' +
-      '<p class="sublab">Résultat net sur 4 ans selon la date d\'achat</p><div class="chart" id="b-ac"></div>' + fid +
-      '<p class="muted">Règles FundedNext Stellar 1-Step (pages d\'aide, juillet–septembre 2026) : chaque compte démarre sans position ; challenge réussi quand le solde atteint +10 % (tout est alors fermé : l\'objectif ne compte que les trades fermés), puis compte financé ouvert la séance suivante ; perte du jour 3 % et perte totale 6 % (au plus bas des 4 marchés en même temps) ; en compte financé, toutes les positions sont fermées à la fin de chaque cycle de 5 jours de bourse' + (cfg.midi ? ' (rachat le lendemain pendant la journée, simulé au cours d\'ouverture de la séance)' : '') + ', 80 % du gain retiré si le cycle est gagnant, risque au stop plafonné à 2,9 % (règle : 3 % au plus) ; prix du challenge (' + usd(fee(), 2) + ') remboursé au 3e retrait ; compte cramé : nouveau challenge acheté aussitôt.</p>';
+      '<p class="sublab">Résultat net sur 4 ans selon la date d\'achat</p><div class="chart" id="b-ac"></div>' + patience(L) + fid +
+      '<p class="muted">Règles FundedNext Stellar 1-Step (pages d\'aide, juillet–décembre 2026) : chaque compte démarre sans position ; challenge réussi quand le solde atteint +10 % (tout est alors fermé : l\'objectif ne compte que les trades fermés), puis compte financé ouvert la séance suivante ; perte du jour 3 % depuis le solde fermé du matin (trades fermés du jour + résultat des positions ouvertes : un gain latent rendu ne compte pas, une perte latente gardée la nuit compte) et perte totale 6 % (au plus bas des 4 marchés en même temps) ; en compte financé, toutes les positions sont fermées à la fin de chaque cycle de 5 jours de bourse' + (cfg.midi ? ' (rachat le lendemain pendant la journée, simulé au cours d\'ouverture de la séance)' : '') + ', 80 % du gain retiré si le cycle est gagnant, risque au stop plafonné à 2,9 % (règle : 3 % au plus) ; prix du challenge (' + usd(fee(), 2) + ') remboursé au 3e retrait ; compte cramé : nouveau challenge acheté aussitôt.</p>';
     plot($('b-ac'), function (el) {
       lineChart(el, { x: L.map(function (x) { return days[x.s]; }), ys: [{ v: nets, col: 'var(--pos)', w: 2, area: 'var(--blue-bg)' }], h: 200, zero: true, label: 'Résultat net d\'un compte selon sa date d\'achat',
         tip: function (i) { var x = L[i]; return '<b>Acheté le ' + fullDay(days[x.s]) + '</b><br>' + sUsd(x.net) + ' en 4 ans<br><span class="dimt">' + x.burnt + ' compte' + (x.burnt > 1 ? 's' : '') + ' cramé' + (x.burnt > 1 ? 's' : '') + (x.pass !== null ? ' · financé après ' + nf(x.pass / 21, 1) + ' mois' : ' · jamais financé') + '</span>'; } });

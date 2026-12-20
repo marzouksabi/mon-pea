@@ -247,7 +247,9 @@
      quelqu'un qui achète un challenge (premiers ordres le soir de l'achat). Règles des pages d'aide FundedNext (juillet–sept. 2026) :
      - challenge : objectif +10 % compté sur les trades fermés -> dès que le solde du soir l'atteint, tout est fermé au cours du soir
        (au moins 2 jours) ; le compte financé s'ouvre `delay` séance(s) plus tard (1 par défaut), sans position ;
-     - perte du jour 3 % (depuis la clôture de la veille, ici) et perte maximale 6 % fixe sous le solde de départ, au plus bas du jour
+     - perte du jour 3 % depuis le solde fermé du matin (formule FundedNext : trades fermés du jour + résultat des positions ouvertes ;
+       un gain latent rendu ne compte pas, une perte latente gardée la nuit compte ; o.dll 'equite' : ancienne mesure depuis la valeur
+       du compte de la veille au soir) et perte maximale 6 % fixe sous le solde de départ, au plus bas du jour
        (les 4 marchés à leur plus bas en même temps) ; compte cramé -> nouveau challenge acheté le jour même, premiers ordres le soir ;
      - compte financé, o.cycle (règle 2026) : cycle de 5 jours de bourse à partir du premier trade ; à la fin du cycle, toutes les positions
        sont fermées ; en gain : 80 % retirés et solde remis au départ ; en perte : cycle prolongé ; le moteur repart le soir suivant.
@@ -280,10 +282,11 @@
     };
     open(1, s0); M.forEach(function (m) { m.step(s0); });
     for (var i = s0 + 1; i <= e0; i++) {
-      var live = i >= a.t0, eqE = 0, elE = 0, bk = 0;
+      var live = i >= a.t0, eqE = 0, elE = 0, bk = 0, bal0 = size - a.wd;
+      M.forEach(function (m) { bal0 += m.bank; });                 // solde fermé au début de la journée
       if (live) M.forEach(function (m) { m.step(i); eqE += m.eq; elE += m.el; bk += m.bank; });
       a.eq = size + eqE - a.wd; a.days += live ? 1 : 0;
-      var low = size + elE - a.wd, lo = Math.min(0, low - a.prev);
+      var low = size + elE - a.wd, lo = Math.min(0, low - (o.dll === 'equite' ? a.prev : bal0));
       if (live && (lo <= -0.03 * size || low <= 0.94 * size)) {
         burnt++; fees += fee; collect(i, 'low');
         ev.push({ t: i, type: 'crame', v: 0, bal: low, ph: a.ph, why: lo <= -0.03 * size ? 'jour' : 'max', k: a.k }); ev.push({ t: i, type: 'achat', v: -fee });
