@@ -1,0 +1,15 @@
+{
+  "name": "Envergure · Triade grand format",
+  "short_name": "Envergure",
+  "description": "Ordres du soir de Triade grand format pour un compte FundedNext Stellar 1-Step ou 2-Step : lots, stops, gestes MT5, bilan et simulation.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3efe7",
+  "theme_color": "#17140f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Envergure">
+<meta name="theme-color" content="#f3efe7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#100f0c" media="(prefers-color-scheme: dark)">
+<title>Envergure</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css?v=202612212317">
+<script>try{var t=JSON.parse(localStorage.getItem("envergure:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9.5Q10 7 16 14.5Q22 7 28 9.5"/><path d="M4 20.5h24M4 17.8v5.4M28 17.8v5.4"/></svg>
+    <div><b>Envergure</b><span>Triade grand format</span></div>
+  </div>
+  <nav class="tabs" aria-label="Navigation">
+    <button type="button" data-v="soir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Ce soir</span></button>
+    <button type="button" data-v="pos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M3.5 15h17M9 4v16"/></svg><span>Positions</span></button>
+    <button type="button" data-v="bilan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5h17"/><path d="m4 16 5-5 4 3 7-8"/><path d="M15 6h5v5"/></svg><span>Bilan</span></button>
+    <button type="button" data-v="simu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5v17"/><path d="M5 5h10l-2 3.5 2 3.5H5"/><path d="M15 16.5h4.5M17.2 14.3v4.4"/></svg><span>Simuler</span></button>
+    <button type="button" data-v="compte"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/></svg><span>Compte</span></button>
+  </nav>
+  <div class="top-r">
+    <p class="stamp"><span class="live-dot" id="live-dot"></span><span id="stamp">Chargement…</span></p>
+    <button class="icon-btn" id="theme-btn" type="button" aria-label="Changer de thème">
+      <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+      <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="main">
+  <div class="pagehead">
+    <p class="eyebrow" id="today">—</p>
+    <h1 id="title">Ce soir</h1>
+    <p class="acct" id="acct-line"></p>
+  </div>
+
+  <div class="boot" id="boot"><div class="spin"></div><p>Calcul du moteur sur 18 marchés…</p></div>
+
+  <!-- CE SOIR -->
+  <section class="view" id="v-soir" hidden>
+    <div class="grid">
+      <article class="hero s12" id="s-hero"></article>
+      <article class="card s12 acc-strip" id="s-acct"></article>
+      <article class="card s8" id="s-orders"></article>
+      <div class="s4 stack">
+        <article class="card" id="s-risk"></article>
+        <article class="card" id="s-info"></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- POSITIONS -->
+  <section class="view" id="v-pos" hidden>
+    <div class="grid" id="p-grid"></div>
+  </section>
+
+  <!-- BILAN -->
+  <section class="view" id="v-bilan" hidden>
+    <div class="ctrls">
+      <div class="seg" id="b-fmt" role="group" aria-label="Format du compte"></div>
+    </div>
+    <div class="grid">
+      <article class="hero s12" id="b-hero"></article>
+      <article class="card s12" id="b-acc"></article>
+      <article class="card s12" id="b-fid"></article>
+    </div>
+    <div class="sect">
+      <h2 class="sect-t">Le moteur, jour après jour</h2>
+      <div class="ctrls">
+        <div class="seg" id="b-set" role="group" aria-label="Taille du moteur"></div>
+        <div class="seg" id="b-per" role="group" aria-label="Période"></div>
+      </div>
+    </div>
+    <div class="grid">
+      <article class="card s12" id="b-curve"></article>
+      <article class="card s7" id="b-years"></article>
+      <article class="card s5" id="b-rdist"></article>
+      <article class="card s12" id="b-heat"></article>
+      <article class="card s12" id="b-mkts"></article>
+      <article class="card s12" id="b-trades"></article>
+    </div>
+  </section>
+
+  <!-- SIMULER -->
+  <section class="view" id="v-simu" hidden>
+    <article class="card form-card">
+      <div class="form">
+        <label>Format<select id="m-fmt"><option value="1S">Stellar 1-Step</option><option value="2S">Stellar 2-Step</option></select></label>
+        <label>Taille du compte<select id="m-size"></select></label>
+        <label>Taille des positions<select id="m-set"><option value="new">Envergure (grand format)</option><option value="old">Triade actuelle</option></select></label>
+        <label>Achat du challenge<input type="date" id="m-start"></label>
+        <label>Jusqu'au<input type="date" id="m-end"></label>
+        <label class="chk"><input type="checkbox" id="m-swap">Swap-Free (+10 %)</label>
+      </div>
+      <div class="presets" id="m-presets"></div>
+    </article>
+    <div class="grid">
+      <article class="hero s12" id="m-hero"></article>
+      <article class="card s12" id="m-curve"></article>
+      <article class="card s7" id="m-cash"></article>
+      <article class="card s5" id="m-stats"></article>
+      <article class="card s5" id="m-years"></article>
+      <article class="card s7" id="m-journey"></article>
+      <article class="card s12" id="m-trades"></article>
+    </div>
+  </section>
+
+  <!-- COMPTE -->
+  <section class="view" id="v-compte" hidden>
+    <div class="grid">
+      <article class="card s7">
+        <h2>Mon compte FundedNext</h2>
+        <div class="fmt-pick" id="c-fmt" role="radiogroup" aria-label="Format du compte"></div>
+        <div class="form">
+          <label>Taille du compte<select id="c-size"></select></label>
+          <label>Étape<select id="c-stage"></select></label>
+          <label>Premier soir d'ordres<input type="date" id="c-start"></label>
+          <label class="chk"><input type="checkbox" id="c-swap">Swap-Free (+10 %)</label>
+        </div>
+        <p class="muted" id="c-start-txt"></p>
+        <div id="c-cyc"></div>
+        <p class="muted" id="c-price"></p>
+      </article>
+      <article class="card s5">
+        <h2>La méthode</h2>
+        <div class="method" id="c-method"></div>
+      </article>
+      <article class="card s7">
+        <h2>Taille des contrats sur MT5</h2>
+        <p class="muted">Sur MT5, touche le symbole dans Cotations, puis <b>Spécification</b> (Specification) : ligne <b>Taille du contrat</b> (Contract size). Les lots de l'appli en dépendent.</p>
+        <div class="ctgrid" id="c-ct"></div>
+      </article>
+      <article class="card s5">
+        <h2>Mots utiles</h2>
+        <dl class="gloss" id="c-gloss"></dl>
+        <p class="muted" id="c-fixes"></p>
+        <p class="ver" id="c-version"></p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="engine.js?v=202612212317"></script>
+<script src="compte.js?v=202612212317"></script>
+<script src="app.js?v=202612212317"></script>
+</body>
+</html>
