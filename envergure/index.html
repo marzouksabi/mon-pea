@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=202612212317">
+<link rel="stylesheet" href="app.css?v=202612240013">
 <script>try{var t=JSON.parse(localStorage.getItem("envergure:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -39,61 +39,48 @@
 </header>
 
 <main class="main">
-  <div class="pagehead">
-    <p class="eyebrow" id="today">—</p>
-    <h1 id="title">Ce soir</h1>
-    <p class="acct" id="acct-line"></p>
-  </div>
-
   <div class="boot" id="boot"><div class="spin"></div><p>Calcul du moteur sur 18 marchés…</p></div>
 
-  <!-- CE SOIR -->
+  <!-- CE SOIR : le verdict du soir, les ordres groupés, le compte -->
   <section class="view" id="v-soir" hidden>
+    <div class="pagehead"><div><p class="eyebrow today">—</p><h1>Ce soir</h1></div><button type="button" class="acct-chip" data-go="compte"></button></div>
+    <nav class="days" id="s-days" aria-label="Derniers soirs"></nav>
+    <article class="hero" id="s-hero"></article>
     <div class="grid">
-      <article class="hero s12" id="s-hero"></article>
-      <article class="card s12 acc-strip" id="s-acct"></article>
       <article class="card s8" id="s-orders"></article>
       <div class="s4 stack">
-        <article class="card" id="s-risk"></article>
-        <article class="card" id="s-info"></article>
+        <article class="card acct" id="s-acct"></article>
+        <article class="card" id="s-notes"></article>
       </div>
     </div>
   </section>
 
-  <!-- POSITIONS -->
+  <!-- POSITIONS : en cours (au cours du moment) et historique -->
   <section class="view" id="v-pos" hidden>
-    <div class="grid" id="p-grid"></div>
+    <div class="pagehead"><div><p class="eyebrow today">—</p><h1>Positions</h1></div><button type="button" class="acct-chip" data-go="compte"></button></div>
+    <div id="p-body"></div>
   </section>
 
-  <!-- BILAN -->
+  <!-- BILAN : ce que le moteur a donné depuis 2010 -->
   <section class="view" id="v-bilan" hidden>
-    <div class="ctrls">
-      <div class="seg" id="b-fmt" role="group" aria-label="Format du compte"></div>
-    </div>
-    <div class="grid">
-      <article class="hero s12" id="b-hero"></article>
-      <article class="card s12" id="b-acc"></article>
-      <article class="card s12" id="b-fid"></article>
-    </div>
-    <div class="sect">
-      <h2 class="sect-t">Le moteur, jour après jour</h2>
-      <div class="ctrls">
-        <div class="seg" id="b-set" role="group" aria-label="Taille du moteur"></div>
-        <div class="seg" id="b-per" role="group" aria-label="Période"></div>
-      </div>
-    </div>
+    <div class="pagehead"><div><p class="eyebrow">Ce que le moteur a donné, avec les règles FundedNext</p><h1>Bilan</h1></div><div class="ctrls" id="b-ctrl"></div></div>
+    <article class="hero" id="b-hero"></article>
+    <article class="card" id="b-chal"></article>
+    <div class="sect"><h2 class="sect-t">Le moteur, jour après jour</h2><p class="muted">Gains et pertes du moteur sur un compte de la taille choisie, sans les limites FundedNext : pour voir quand il gagne, quand il recule et sur quoi.</p></div>
+    <div class="ctrls" id="b-per"></div>
     <div class="grid">
       <article class="card s12" id="b-curve"></article>
       <article class="card s7" id="b-years"></article>
-      <article class="card s5" id="b-rdist"></article>
-      <article class="card s12" id="b-heat"></article>
+      <article class="card s5" id="b-heat"></article>
       <article class="card s12" id="b-mkts"></article>
       <article class="card s12" id="b-trades"></article>
+      <div class="s12" id="b-lab"></div>
     </div>
   </section>
 
-  <!-- SIMULER -->
+  <!-- SIMULER : un challenge acheté à une date, suivi jusqu'à aujourd'hui -->
   <section class="view" id="v-simu" hidden>
+    <div class="pagehead"><div><p class="eyebrow">Un challenge acheté à la date de ton choix</p><h1>Simuler</h1></div></div>
     <article class="card form-card">
       <div class="form">
         <label>Format<select id="m-fmt"><option value="1S">Stellar 1-Step</option><option value="2S">Stellar 2-Step</option></select></label>
@@ -105,32 +92,45 @@
       </div>
       <div class="presets" id="m-presets"></div>
     </article>
+    <article class="hero" id="m-hero"></article>
     <div class="grid">
-      <article class="hero s12" id="m-hero"></article>
-      <article class="card s12" id="m-curve"></article>
-      <article class="card s7" id="m-cash"></article>
-      <article class="card s5" id="m-stats"></article>
-      <article class="card s5" id="m-years"></article>
-      <article class="card s7" id="m-journey"></article>
+      <article class="card s5" id="m-path"></article>
+      <article class="card s7" id="m-curve"></article>
+      <article class="card s12" id="m-kpis"></article>
       <article class="card s12" id="m-trades"></article>
+      <article class="card s12" id="m-mkts"></article>
+      <article class="card s12" id="m-months"></article>
     </div>
   </section>
 
-  <!-- COMPTE -->
+  <!-- COMPTE : compte modèle ou mon compte, réglages, méthode -->
   <section class="view" id="v-compte" hidden>
+    <div class="pagehead"><div><p class="eyebrow">Réglages</p><h1>Compte</h1></div></div>
     <div class="grid">
       <article class="card s7">
-        <h2>Mon compte FundedNext</h2>
+        <h2>Quel compte suivre</h2>
+        <div class="modepick" id="c-mode" role="radiogroup" aria-label="Compte suivi"></div>
+        <h3>Format</h3>
         <div class="fmt-pick" id="c-fmt" role="radiogroup" aria-label="Format du compte"></div>
         <div class="form">
           <label>Taille du compte<select id="c-size"></select></label>
-          <label>Étape<select id="c-stage"></select></label>
-          <label>Premier soir d'ordres<input type="date" id="c-start"></label>
           <label class="chk"><input type="checkbox" id="c-swap">Swap-Free (+10 %)</label>
         </div>
-        <p class="muted" id="c-start-txt"></p>
-        <div id="c-cyc"></div>
+        <div id="c-model">
+          <div class="form"><label>Départ du compte modèle<input type="date" id="c-mstart"></label></div>
+          <p class="muted">Le compte modèle enchaîne comme au labo : challenge, compte financé, retraits, et nouveau challenge acheté quand un compte est perdu. Il sert à suivre l'appli avant d'avoir ton compte.</p>
+        </div>
+        <div id="c-real">
+          <div class="form">
+            <label>Étape<select id="c-stage"></select></label>
+            <label>Premier soir d'ordres<input type="date" id="c-start"></label>
+          </div>
+          <p class="muted" id="c-start-txt"></p>
+          <div id="c-cyc"></div>
+          <p class="muted"><button type="button" class="btn" id="c-new">Repartir de zéro (compte sans position)</button></p>
+        </div>
         <p class="muted" id="c-price"></p>
+        <p class="muted" id="c-fixes"></p>
       </article>
       <article class="card s5">
         <h2>La méthode</h2>
@@ -144,7 +144,6 @@
       <article class="card s5">
         <h2>Mots utiles</h2>
         <dl class="gloss" id="c-gloss"></dl>
-        <p class="muted" id="c-fixes"></p>
         <p class="ver" id="c-version"></p>
       </article>
     </div>
@@ -152,8 +151,11 @@
 </main>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="engine.js?v=202612212317"></script>
-<script src="compte.js?v=202612212317"></script>
-<script src="app.js?v=202612212317"></script>
+<script src="socle.js?v=202612240013"></script>
+<script src="engine.js?v=202612240013"></script>
+<script src="compte.js?v=202612240013"></script>
+<script src="suivi.js?v=202612240013"></script>
+<script src="graphes.js?v=202612240013"></script>
+<script src="app.js?v=202612240013"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@ import re
 import sys
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
-APPS = {'repli': ('app.js', 'engine.js'), 'triade': ('app.js', 'engine.js'), 'envergure': ('app.js', 'engine.js', 'compte.js')}
+APPS = {'repli': ('app.js', 'engine.js'), 'triade': ('app.js', 'engine.js'), 'envergure': ('app.js', 'engine.js', 'compte.js', 'socle.js', 'suivi.js', 'graphes.js')}
 now = dt.datetime.now()
 v = now.strftime('%Y%m%d%H%M')
 names = sys.argv[1:] or list(APPS)

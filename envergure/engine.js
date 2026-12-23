@@ -1,4 +1,9 @@
-/* Envergure : copie inchangée du moteur de Triade (pea-app/triade/engine.js, 24 nov. 2026), seuls les réglages changent (voir compte.js).
+/* Envergure : moteur de Triade (pea-app/triade/engine.js, 24 nov. 2026), réglages dans compte.js. Changements du 23 déc. 2026 :
+   - repli : une entrée signalée au tout dernier soir (dernière séance connue) est prise ce soir-là ; avant, elle n'apparaissait que le
+     lendemain, d'où des ordres « du moment » différents des ordres officiels (aucun effet sur les séances passées) ;
+   - vitesse : la partie qui ne dépend pas de la volatilité visée (cours, repli, T1, V1, poids avant mise à l'échelle) est gardée en
+     mémoire pour les 3 derniers jeux de cours, la médiane de volatilité n'est recalculée que si l'historique change, les covariances
+     sont calculées une fois par paire. Résultats identiques au bit près à la version précédente (atelier : cmp_engine, 1,5 million de valeurs).
    Moteur M1 de Triade : copie fidèle du labo (recherche-trading/atelier/m1_stops.py, variante B des stops, SETUPS_INSTANT_6.md).
    Trois moteurs : repli dosé (S&P 500, Nasdaq-100), T1 tendance sur 18 marchés (révision une séance sur cinq), V1 indices dosés
    (au-dessus de la moyenne de 200 séances) ; combinés à risque égal (volatilité visée), puis règle FundedNext des 3 % :
@@ -50,12 +55,25 @@
 
   /* Calcul complet. opts : target (volatilité visée, 0.06), budget (0.03), extra (séance provisoire du soir :
      {CODE: {o, h, l, c}}), stops (true : variante B ; false : sans stop). Les tableaux renvoyés vont de 0 à T-1. */
+  /* Mémo (Envergure, 23/12/2026) : tout ce qui précède les positions voulues (prix, repli, T1, V1, poids des trois moteurs)
+     ne dépend pas de la volatilité visée. Gardé pour les derniers jeux de cours (cours officiels, cours du moment), il évite de
+     le recalculer pour chaque taille (challenge, compte financé, Triade actuelle). Résultats identiques au calcul complet. */
+  var MEMO = [];
+  function memoKey(opts) { return !opts.rot && !opts.customH && !opts.signals && !opts.t1Exclude && !opts.repliOn && !opts.v1On && opts.weightsFrom === undefined; }
+  function memoGet(D, ex) { for (var i = 0; i < MEMO.length; i++) if (MEMO[i].D === D && MEMO[i].ex === ex) return MEMO[i].b; return null; }
+  function memoPut(D, ex, b) { MEMO.unshift({ D: D, ex: ex, b: b }); if (MEMO.length > 3) MEMO.pop(); }
+
   function run(D, opts) {
     opts = opts || {};
+    var target = opts.target || 0.06, budget = opts.budget || 0.03, useStops = opts.stops !== false;
+    var canMemo = memoKey(opts), B = canMemo ? memoGet(D, opts.extra || null) : null;
+    if (B) {
+      var CODES = B.CODES, NI = B.NI, EX = B.EX, T0 = B.T0, T = B.T, g0 = B.g0, O = B.O, H = B.H, L = B.L, C = B.C, RET = B.RET, SIG20 = B.SIG20,
+        HR = B.HR, HT = B.HT, HV = B.HV, X = B.X, trades = B.trades, revisions = B.revisions, WW = B.WW, PV = B.PV, j, t, k;
+    } else {
     var CODES = D.codes || ROOT_CODES, NI = CODES.length;            // univers du fichier ; repli et V1 sur les marchés choisis
     var RP = (opts.repliOn || ['SPX500', 'NDX100']).map(function (c) { return CODES.indexOf(c); }).filter(function (j) { return j >= 0; });
     var VP = (opts.v1On || ['SPX500', 'NDX100']).map(function (c) { return CODES.indexOf(c); }).filter(function (j) { return j >= 0; });
-    var target = opts.target || 0.06, budget = opts.budget || 0.03, useStops = opts.stops !== false;
     // extra : séances ajoutées après les cours officiels (cours du moment ; null = séance sans nouveau cours, reprise de la veille)
     var EX = opts.extra ? (Array.isArray(opts.extra) ? opts.extra : [opts.extra]) : [];
     var T0 = D.days.length, T = T0 + EX.length, g0 = D.g0;
@@ -104,9 +122,10 @@
         rsi[i] = 100 - 100 / (1 + au / (ad === 0 ? 1e-12 : ad));
       }
       i = 0;
-      while (i < n - 1) {
+      while (i < n) {
         if (c[i] > sma200[i] && rsi[i] < 10) {
           var lev = (ref[i] !== ref[i] || !(s[i] > 0)) ? 0.75 : Math.min(1.5, Math.max(0.375, 0.75 * ref[i] / s[i]));
+          if (i === n - 1) { HR[col][i] += lev; trades.push({ col: col, i: i, j: null, lev: lev }); break; }   // signal le dernier soir : entrée ce soir (Envergure, 23/12/2026)
           var e = i + 1;
           while (e < n - 1 && !(c[e] > sma5[e]) && e - i < 10) e++;
           var open = e === n - 1 && !(c[e] > sma5[e]) && e - i < 10;   // trade toujours en cours au dernier soir
@@ -172,10 +191,11 @@
         if (any) {
           var mu = new Float64Array(NI), a, b, pv = 0;
           for (j = 0; j < NI; j++) { for (k = t - 59; k <= t; k++) mu[j] += RET[j][k]; mu[j] /= 60; }
+          var CVM = {};                                                   // covariances symétriques : chaque paire calculée une fois
           for (a = 0; a < NI; a++) for (b = 0; b < NI; b++) {
             if (!nw[a] || !nw[b]) continue;
-            var cv = 0;
-            for (k = t - 59; k <= t; k++) cv += (RET[a][k] - mu[a]) * (RET[b][k] - mu[b]);
+            var cv = b < a ? CVM[b * NI + a] : 0;
+            if (b >= a) { for (k = t - 59; k <= t; k++) cv += (RET[a][k] - mu[a]) * (RET[b][k] - mu[b]); CVM[a * NI + b] = cv; }
             pv += nw[a] * nw[b] * cv / 59;
           }
           pv = Math.sqrt(Math.max(pv, 1e-12) * 252);
@@ -198,28 +218,33 @@
       return out;
     }
     var X = [engineRet(HR, 0.00015), engineRet(HT, 0.0002), engineRet(HV, 0.0002)];
-    var W = [new Float64Array(T), new Float64Array(T), new Float64Array(T)], hist = [[], [], []];
+    var WW = [new Float64Array(T), new Float64Array(T), new Float64Array(T)], PV = new Float64Array(T), hist = [[], [], []], med = [NaN, NaN, NaN];
     var w0 = opts.weightsFrom || 520;                               // poids calculés une fois les trois moteurs rodés (un an d'historique chacun)
     for (t = Math.max(251, w0); t < T; t++) {
       var vol = [0, 0, 0], ww = [0, 0, 0], mus = [0, 0, 0];
       for (k = 0; k < 3; k++) {
         vol[k] = std(X[k], t - 250, t) * Math.sqrt(252);
-        if ((g0 + t) % 21 === 0 || !hist[k].length) hist[k].push(vol[k]);
-        vol[k] = Math.max(vol[k], 0.5 * median(hist[k]));
+        if ((g0 + t) % 21 === 0 || !hist[k].length) { hist[k].push(vol[k]); med[k] = median(hist[k]); }   // médiane revue quand l'historique change
+        vol[k] = Math.max(vol[k], 0.5 * med[k]);
         ww[k] = vol[k] > 0 ? (1 / 3) / vol[k] : 0;
         for (var q = t - 250; q < t; q++) mus[k] += X[k][q];
         mus[k] /= 250;
       }
       var pv2 = 0;
+      var CV3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
       for (var a2 = 0; a2 < 3; a2++) for (var b2 = 0; b2 < 3; b2++) {
-        var cv2 = 0;
-        for (q = t - 250; q < t; q++) cv2 += (X[a2][q] - mus[a2]) * (X[b2][q] - mus[b2]);
+        var cv2 = b2 < a2 ? CV3[b2 * 3 + a2] : 0;
+        if (b2 >= a2) { for (q = t - 250; q < t; q++) cv2 += (X[a2][q] - mus[a2]) * (X[b2][q] - mus[b2]); CV3[a2 * 3 + b2] = cv2; }
         pv2 += ww[a2] * ww[b2] * cv2 / 249;
       }
       pv2 = Math.sqrt(Math.max(pv2, 1e-12) * 252);
-      var sc = Math.min(target / pv2, 3);
-      for (k = 0; k < 3; k++) W[k][t] = ww[k] * sc;
+      PV[t] = pv2; for (k = 0; k < 3; k++) WW[k][t] = ww[k];
     }
+    if (canMemo) memoPut(D, opts.extra || null, { CODES: CODES, NI: NI, EX: EX, T0: T0, T: T, g0: g0, O: O, H: H, L: L, C: C, RET: RET, SIG20: SIG20,
+      HR: HR, HT: HT, HV: HV, X: X, trades: trades, revisions: revisions, WW: WW, PV: PV });
+    }
+    var W = [new Float64Array(T), new Float64Array(T), new Float64Array(T)];
+    for (t = 0; t < T; t++) if (PV[t]) { var sc = Math.min(target / PV[t], 3); for (k = 0; k < 3; k++) W[k][t] = WW[k][t] * sc; }
     // ---- positions voulues, stops (variante B), rendement du compte à la clôture et au plus bas du jour
     var P = [];
     for (j = 0; j < NI; j++) {
