@@ -8,6 +8,9 @@ plus haut, plus bas, clôture, en nombres entiers compacts :
   o : ouverture - clôture ; h : plus haut - clôture (>= 0) ; l : clôture - plus bas (>= 0)
 Un jour sans cotation (jour férié local) reprend la clôture précédente (écarts nuls), comme dans le labo.
 Source : Yahoo (devises au comptant, or et argent en contrats à terme, indices au comptant).
+Trous de Yahoo (barre quotidienne à clôture vide, ex. 22 et 23 déc. 2026 sur la plupart des Bourses) : pour un indice, une séance
+récente (31 jours) est reconstituée avec les barres d'une heure (clôture officielle de la veille si Yahoo la donne) ; une séance déjà
+écrite dans les fichiers et redevenue vide chez Yahoo garde sa valeur écrite. Les trous anciens (fériés locaux) ne changent pas.
 'i0' est le rang de la première séance du fichier dans le calendrier du labo qui démarre le 2 janvier 1990 (le 2 janvier 2008
 y est la séance 4538) : il cale la révision hebdomadaire (une séance sur cinq) exactement comme dans la recherche."""
 import sys
@@ -44,7 +47,21 @@ def get(url):
     raise last
 
 
-def daily(sym):
+def intraday(sym, days):
+    """Barres d'une heure de Yahoo regroupées par séance (date de la Bourse) pour les séances demandées, et le résumé (meta) de Yahoo."""
+    j = json.loads(get(f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=1mo&interval=1h'))
+    r = j['chart']['result'][0]
+    q = r['indicators']['quote'][0]
+    tz = ZoneInfo(r['meta'].get('exchangeTimezoneName') or 'UTC')
+    by = {}
+    for t, o, h, l, c in zip(r['timestamp'], q['open'], q['high'], q['low'], q['close']):
+        d = dt.datetime.fromtimestamp(t, tz).date()
+        if c and d in days:
+            by.setdefault(d, []).append((o or c, h or c, l or c, c))
+    return {d: (b[0][0], max(x[1] for x in b), min(x[2] for x in b), b[-1][3]) for d, b in by.items() if len(b) >= 3}, r['meta']
+
+
+def daily(sym, keep=None):
     p1 = int(dt.datetime(START.year, START.month, START.day, tzinfo=dt.timezone.utc).timestamp())
     j = json.loads(get(f'https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?period1={p1}&period2={int(time.time())}&interval=1d'))
     r = j['chart']['result'][0]
@@ -67,14 +84,72 @@ def daily(sym):
     for t, o, h, l, c in rows:               # indices : date locale de la Bourse (l'ASX est datée 10 h Sydney = la veille en UTC l'été austral)
         d = dt.datetime.fromtimestamp(t, tz).date()
         out[d] = (o or c, max(h or c, c), min(l or c, c), c)
+    if sym.startswith('^'):                  # séances récentes à clôture vide chez Yahoo : reconstituées avec les barres d'une heure
+        dates = [dt.datetime.fromtimestamp(t, tz).date() for t in r['timestamp']]
+        cl = r['indicators']['quote'][0]['close']
+        lim = dt.datetime.now(tz).date() - dt.timedelta(days=31)
+        holes = {d for d, c in zip(dates, cl) if not c and d not in out}
+        for d in sorted(holes & set(keep or {})):                  # déjà écrite : on garde la valeur écrite (stable d'un passage à l'autre)
+            out[d] = keep[d]
+            print(f'{sym} {d} : clôture vide chez Yahoo, valeur déjà écrite gardée ({keep[d][3]})')
+        holes = {d for d in holes if d >= lim and d not in out}
+        if holes:
+            try:
+                fill, meta = intraday(sym, holes)
+            except Exception as e:
+                fill, meta = {}, {}
+                print(f'{sym} : barres d\'une heure indisponibles ({e})')
+            pc, mt = meta.get('previousClose'), meta.get('regularMarketTime')
+            if pc and mt and len(dates) >= 2 and dates[-2] in fill and dt.datetime.fromtimestamp(mt, tz).date() == dates[-1] \
+                    and abs(pc / fill[dates[-2]][3] - 1) < 0.005:  # (Hang Seng du 22 déc. 2026 : previousClose faux de 1 %, écarté)
+                o, h, l, c = fill[dates[-2]]                         # clôture officielle de la séance d'avant la dernière
+                fill[dates[-2]] = (o, max(h, pc), min(l, pc), pc)
+            for d in sorted(holes):
+                if d in fill:
+                    out[d] = fill[d]
+                    print(f'{sym} {d} : clôture vide chez Yahoo, reconstituée avec les barres d\'une heure ({fill[d][3]:.2f})')
+                else:
+                    print(f'{sym} {d} : clôture vide chez Yahoo, pas de barres d\'une heure (jour férié local ?)')
+    return out
+
+
+def stored():
+    """Séances déjà écrites (historique + année en cours) : {code: {date: (o, h, l, c)}}, sans les jours repris de la veille."""
+    out = {}
+    for path in (HISTO, OUT):
+        if not path.exists():
+            continue
+        try:
+            f = json.loads(path.read_text(encoding='utf8'))
+        except Exception:
+            continue
+        day, days = 0, []
+        for x in f['d']:
+            day += x
+            days.append(dt.date(1970, 1, 1) + dt.timedelta(days=day))
+        for code, m in f['m'].items():
+            k, c, rows = 10 ** m['k'], 0, out.setdefault(code, {})
+            for n, d in enumerate(days):
+                c += m['c'][n]
+                if n == 0:
+                    continue                                         # 1re séance du fichier : peut être reprise d'une cotation voisine
+                if m['c'][n] == 0 and m['o'][n] == 0 and m['h'][n] == 0 and m['l'][n] == 0:
+                    continue                                         # jour sans cotation repris de la veille
+                rows[d] = ((c + m['o'][n]) / k, (c + m['h'][n]) / k, (c - m['l'][n]) / k, c / k)
     return out
 
 
 def main():
-    data = {}
+    data, old = {}, stored()
     for code, sym, name, k in MARKETS:
-        data[code] = daily(sym)
+        data[code] = daily(sym, old.get(code))
         time.sleep(0.4)
+    last = max(data['SPX500'])
+    for code, sym, name, k in MARKETS:                              # séance déjà écrite, absente ou vide chez Yahoo : on garde l'écrite
+        for d, v in old.get(code, {}).items():
+            if d not in data[code] and d < last and not sym.endswith('=X'):
+                data[code][d] = v
+                print(f'{code} {d} : absente chez Yahoo, valeur déjà écrite gardée ({v[3]})')
     ny = dt.datetime.now(ZoneInfo('America/New_York'))
     cal = sorted(d for d in set(data['SPX500']) & set(data['NDX100']) if d >= START)
     if cal and cal[-1] == ny.date() and (ny.hour, ny.minute) < (16, 30):
