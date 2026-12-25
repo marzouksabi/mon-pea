@@ -1,8 +1,8 @@
 /* Envergure : Triade grand format sur un compte FundedNext (règles 2026).
    Copie fidèle de la simulation du labo (recherche-trading/atelier/triade_comptes.js : Book, day, decide, closeAll, sim ;
    LISEZMOI 5.00 à 5.04), vérifiée par recherche-trading/atelier/envergure_verif.js : écart nul avec le labo sur les mêmes cours.
-   Réglages retenus au labo (5.04, confirmés sur 1995–2008) : objectif de volatilité 12,5 % en challenge 1-Step, 15 % en challenge
-   2-Step, 10 % en compte financé ; budget 2,85 % et plafond 2,9 % de risque aux stops inchangés (positions plus grosses, stops plus serrés).
+   Réglages retenus au labo (5.04 ; 1-Step revu en 5.05 le 25 déc. 2026 avec les barres MT5 corrigées, comme la contre-épreuve
+   1995–2008) : objectif de volatilité 15 % en challenge (1-Step et 2-Step), 10 % en compte financé ; budget 2,85 % et plafond 2,9 % de risque aux stops inchangés (positions plus grosses, stops plus serrés).
    Deux usages : play(..., { chain: true }) enchaîne challenge, compte financé, comptes perdus et retraits comme le labo (Bilan, Simuler) ;
    play(..., { chain: false }) suit un seul compte, celui de l'utilisateur, sans changer d'étape (Ce soir, Positions).
    Navigateur : window.EnvergureCompte ; Node : module.exports. */
@@ -19,7 +19,7 @@
   };
   /* règles FundedNext Stellar (pages d'aide, juillet–décembre 2026) ; prix publics de novembre 2026, sans l'option Swap-Free (+10 %) */
   var FORMATS = {
-    '1S': { key: '1S', name: 'Stellar 1-Step', stages: ['ch', 'f'], tgt: { ch: 0.10 }, dl: 0.03, ml: 0.06, vol: { ch: 0.125, f: 0.10 },
+    '1S': { key: '1S', name: 'Stellar 1-Step', stages: ['ch', 'f'], tgt: { ch: 0.10 }, dl: 0.03, ml: 0.06, vol: { ch: 0.15, f: 0.10 },
       minDays: 2, minTd: 0, cyc: [5, 5], refundAt: 3,
       price: { 25000: 219.99, 50000: 329.99, 100000: 569.99, 200000: 1099.99 } },
     '2S': { key: '2S', name: 'Stellar 2-Step', stages: ['p1', 'p2', 'f'], tgt: { p1: 0.08, p2: 0.05 }, dl: 0.05, ml: 0.10, vol: { ch: 0.15, f: 0.10 },

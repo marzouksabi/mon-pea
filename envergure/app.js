@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var U = window.EnvSocle, G = window.EnvGraphes, E = window.TriadeEngine, AC = window.EnvergureCompte, SV = window.EnvSuivi;
-  var VERSION = 'version du 24/12 00:13';
+  var VERSION = 'version du 25/12 21:39';
   var $ = function (id) { return document.getElementById(id); };
   var nf = U.nf, usd = U.usd, sUsd = U.sUsd, upct = U.upct, sPct = U.sPct, ds = U.ds, dn = U.dn, shortDay = U.shortDay, longDay = U.longDay, fullDay = U.fullDay,
     dayY = U.dayY, wdShort = U.wdShort, yearOf = U.yearOf, esc = U.esc, sgn = U.sgn, pl = U.pl, cap = U.cap, dot = U.dot, median = U.median, quant = U.quant,
@@ -392,7 +392,7 @@
     var notes = [];
     if (cfg.real && A.fresh) notes.push(['warn', 'alert', '<b>Compte pas encore démarré.</b> Le premier soir, l\'appli donne une position sur chaque marché que le moteur tient. Une fois les ordres passés, appuie sur « J\'ai passé mes premiers ordres ».']);
     if (m.late) notes.push(['warn', 'alert', '<b>Cours officiels en retard</b> (dernier : ' + longDay(m.L) + ') : ordres calculés avec les cours du moment, confirmés à l\'arrivée des cours officiels. ' +
-      (m.pend.length > 2 ? 'Il manque ' + (m.pend.length - 1) + ' séances : liste approximative.' : 'Pour ' + longDay(m.pend[0]) + ', on n\'a que la clôture' + (cfg.real ? ' : si MT5 a fermé une position sur son stop ce jour-là, signale-le dans Positions.' : ' : un stop touché en cours de séance ce jour-là peut encore changer la liste (5 soirs sur 120 rejoués).'))]);
+      (m.pend.length > 2 ? 'Il manque ' + (m.pend.length - 1) + ' séances : liste approximative.' : 'Pour ' + longDay(m.pend[0]) + ', on n\'a que la clôture' + (cfg.real ? ' : si MT5 a fermé une position sur son stop ce jour-là, signale-le dans Positions.' : ' : un stop touché en cours de séance ce jour-là peut encore changer la liste (6 soirs sur 120 rejoués).'))]);
     if (O.list.some(function (o) { return MK[o.code].f === 'met'; }) && (!metRatio('XAUUSD') || !metRatio('XAGUSD'))) notes.push(['warn', 'alert', '<b>Or et argent : niveaux sur le contrat à terme</b> (cours au comptant indisponibles). Sur MT5, le comptant cote un peu plus bas : attends le prochain rafraîchissement.']);
     if (O.list.some(function (o) { return o.code === 'JP225'; })) notes.push(['', 'info', '<b>Nikkei 225 :</b> symbole pas trouvé sous le nom JP225 sur le MT5 de FundedNext lors du relevé du labo, et taille de contrat non confirmée. Vérifie-la (Spécification) ; si le symbole n\'existe pas, passe cet ordre.']);
     if (A.account.stage === 'f') { var ce2 = S.core.cycleEnd(A, tLast); if (ce2 !== null) notes.push(['', 'clock', '<b>Cycle FundedNext : fin le ' + dot(longDay(dayAt(A, ce2))) + '</b> FundedNext ferme alors toutes les positions (retrait possible si le cycle est gagnant) ; le moteur rachète le soir suivant.' + (cfg.real ? (cfg.cycEnd ? '' : ' Date calculée : vérifie-la sur ton tableau de bord FundedNext et indique-la dans Compte si elle diffère.') : '')]); }
@@ -950,10 +950,10 @@
     document.querySelectorAll('[data-ct]').forEach(function (i) { if (document.activeElement !== i) i.value = cfg.ct[i.dataset.ct]; });
     $('c-method').innerHTML = [
       ['Trois moteurs, 18 marchés', 'Le repli : sur le S&P 500 et le Nasdaq-100, achat après une forte baisse de deux jours au-dessus de la moyenne de 200 jours, revente au premier rebond (10 séances au plus). La tendance : sur les 18 marchés, à l\'achat si le marché a monté sur 12 mois, à la vente s\'il a baissé. Les indices : S&P 500 et Nasdaq-100 tenus au-dessus de leur moyenne de 200 jours. Les trois pèsent à risque égal.'],
-      ['Grand format', 'Même moteur que Triade, positions plus amples : volatilité visée de ' + (cfg.fmt === '1S' ? '12,5 %' : '15 %') + ' en challenge et 10 % en compte financé, au lieu de 10 % et 6 %. Choisi au labo sur 2012–2022 avec les vrais prix MT5, confirmé sur 1995–2008.'],
+      ['Grand format', 'Même moteur que Triade, positions plus amples : volatilité visée de 15 % en challenge et 10 % en compte financé, au lieu de 10 % et 6 %. Choisi au labo sur 2012–2022 avec les prix MT5 (corrigés le 25 déc. 2026) et confirmé sur 1995–2008. En échange : plus de stops touchés et ' + (cfg.fmt === '1S' ? '2 à 3,5 comptes perdus de plus' : 'environ un compte perdu de plus') + ' en 4 ans qu\'avec la taille de Triade (prix des challenges déjà déduits des gains).'],
       ['Stops', 'Chaque position a un stop, revu une séance sur cinq (ou quand sa taille voulue change de plus de 10 %) : plus la position est grosse, plus le stop est serré. Si tous les stops sont touchés, la perte reste sous 2,9 % du compte depuis les prix d\'entrée.'],
       ['Règles FundedNext 2026', 'Chaque compte démarre sans position. ' + (cfg.fmt === '1S' ? 'Challenge : +10 %, perte du jour 3 % depuis le solde du matin, perte max 6 %.' : 'Phase 1 : +8 %, phase 2 : +5 %, au moins 5 jours de trading chacune ; perte du jour 5 %, perte max 10 %.') + ' L\'objectif ne compte que les trades fermés : tout fermer le soir où l\'équité le dépasse. Compte financé : FundedNext ferme tout à chaque fin de cycle (' + (cfg.fmt === '1S' ? '5' : '15 puis 10') + ' jours de bourse), retrait de 80 % si le cycle est gagnant, rachat le soir suivant.'],
-      ['Le soir', 'Les ordres se passent de 21 h 40 à 22 h (heure de Paris, clôture de New York), avec les cours du moment. Les cours officiels arrivent ensuite et confirment la liste.']
+      ['Le soir', 'Les ordres se passent dans les 20 min avant la clôture de New York, avec les cours du moment : 21 h 40 – 22 h 00 à Paris en général, une heure plus tôt pendant les semaines où l\'heure d\'été diffère (mars, fin octobre), 18 h 40 – 19 h 00 les jours de clôture anticipée ; Ce soir donne l\'heure exacte. Les cours officiels arrivent ensuite et confirment la liste.']
     ].map(function (x) { return '<div class="m"><i></i><span><b>' + x[0] + '.</b> ' + x[1] + '</span></div>'; }).join('');
     $('c-gloss').innerHTML = [
       ['Lot', 'Unité de taille dans MT5. Un lot d\'indice vaut 10 fois l\'indice, un lot de devise 100 000 unités, un lot d\'or 100 onces (voir les tailles de contrat).'],
