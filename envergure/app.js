@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var U = window.EnvSocle, G = window.EnvGraphes, E = window.TriadeEngine, AC = window.EnvergureCompte, SV = window.EnvSuivi;
-  var VERSION = 'version du 25/12 21:39';
+  var VERSION = 'version du 25/12 22:30';
   var $ = function (id) { return document.getElementById(id); };
   var nf = U.nf, usd = U.usd, sUsd = U.sUsd, upct = U.upct, sPct = U.sPct, ds = U.ds, dn = U.dn, shortDay = U.shortDay, longDay = U.longDay, fullDay = U.fullDay,
     dayY = U.dayY, wdShort = U.wdShort, yearOf = U.yearOf, esc = U.esc, sgn = U.sgn, pl = U.pl, cap = U.cap, dot = U.dot, median = U.median, quant = U.quant,
@@ -808,7 +808,7 @@
     ['m-start', 'm-end'].forEach(function (id) { $(id).min = ds(days[firstI]); $(id).max = ds(days[n - 1]); });
     $('m-presets').innerHTML = '<span>Départ</span>' + [['1', 'il y a 1 an'], ['3', '3 ans'], ['5', '5 ans'], ['2020', 'janv. 2020'], ['2015', 'janv. 2015'], ['2010', 'mars 2010'], ['model', 'départ du compte modèle']]
       .map(function (x) { return '<button type="button" data-mago="' + x[0] + '">' + x[1] + '</button>'; }).join('');
-    var ids = ['m-path', 'm-curve', 'm-kpis', 'm-trades', 'm-mkts', 'm-months'];
+    var ids = ['m-path', 'm-curve', 'm-kpis', 'm-cash', 'm-trades', 'm-mkts', 'm-months'];
     var i0 = days.findIndex(function (d) { return d >= dn(M.start); }), i1 = n - 1;
     if (M.end) while (i1 > 0 && days[i1] > dn(M.end)) i1--;
     if (i0 < 0 || i1 - i0 < 1) {
@@ -821,14 +821,25 @@
     var buys = ev.filter(function (e) { return e.type === 'achat'; }), pays = ev.filter(function (e) { return e.type === 'paiement'; }), oks = ev.filter(function (e) { return e.type === 'reussite'; });
     var funded = oks.filter(function (e) { return e.next === 'f'; }), burns = ev.filter(function (e) { return e.type === 'crame'; });
     var kos = burns.filter(function (e) { return e.stage !== 'f'; }).length, fburn = burns.length - kos, cash = Array.prototype.slice.call(A.cash);
-    var be = -1; for (var q = 0; q < cash.length; q++) if (cash[q] + (q === cash.length - 1 ? A.rest : 0) >= 0) { be = q; break; }
+    var be = cash.length; for (var q = cash.length - 1; q >= 0; q--) { if (cash[q] + (q === cash.length - 1 ? A.rest : 0) < 0) break; be = q; }   // rentabilisé pour de bon : plus jamais sous zéro ensuite
+    if (be >= cash.length) be = -1;
+    // ton argent : trésorerie = retraits reçus − challenges payés, soir après soir
+    var low = 0, lowQ = 0; for (q = 0; q < cash.length; q++) if (cash[q] < low - 1e-9) { low = cash[q]; lowQ = q; }
+    var upTo = function (list, t) { return list.filter(function (e) { return e.t <= t; }).length; };
+    var lowBuys = upTo(buys, i0 + lowQ), lowPays = upTo(pays, i0 + lowQ);
+    var red = 0, redA = -1, redRun = 0, redRunA = -1, redN = 0;            // plus longue période sous zéro, et nombre de passages sous zéro
+    for (q = 0; q < cash.length; q++) { if (cash[q] < -1e-9) { if (!redRun) { redRunA = q; redN++; } redRun++; if (redRun > red) { red = redRun; redA = redRunA; } } else redRun = 0; }
+    var lostRun = 0, lostMax = 0, lostA = -1, lostB = -1, lostRunA = -1;   // comptes perdus d'affilée (sans réussite entre eux)
+    ev.forEach(function (e) { if (e.type === 'crame') { if (!lostRun) lostRunA = e.t; lostRun++; if (lostRun > lostMax) { lostMax = lostRun; lostA = lostRunA; lostB = e.t; } } else if (e.type === 'reussite') lostRun = 0; });
+    var payT = pays.map(function (e) { return e.t; }).concat([i1]), wait = 0, waitA = -1, waitB = -1;   // plus longue pause des retraits, après le premier
+    for (q = 1; q < payT.length; q++) if (payT[q] - payT[q - 1] > wait) { wait = payT[q] - payT[q - 1]; waitA = payT[q - 1]; waitB = payT[q]; }
     var ac = A.account, setName = M.set === 'new' ? 'Envergure' : 'Triade actuelle';
     var state = ac.stage !== 'f' ? STAGES[ac.stage].toLowerCase() + ' en cours, solde ' + usd(ac.eq) : 'compte financé, solde ' + usd(ac.eq) + (pays.length ? ' après le dernier retrait' : '');
     $('m-hero').innerHTML = '<p class="eyebrow">' + F.name + ' ' + nf(size) + ' $ · ' + setName + ' · du ' + fullDay(days[i0]) + ' au ' + fullDay(days[i1]) + '</p>' +
       '<div class="big ' + (A.net >= 0 ? '' : 'negb') + '">' + sUsd(A.net) + '</div>' +
       '<p class="sub">Net : retraits reçus moins challenges payés' + (A.rest > 0 ? ', gain restant à retirer compris' : '') + '. ' + pl(buys.length, 'challenge') + ' acheté' + (buys.length > 1 ? 's' : '') + ' à ' + usd(price, 2) + ', ' + pl(funded.length, 'compte financé', 'comptes financés') + ' obtenu' + (funded.length > 1 ? 's' : '') +
       ', ' + pl(pays.length, 'retrait') + ' pour ' + usd(A.paid) + '. À la fin : ' + state + '.</p>' +
-      '<div class="hero-k"><div><span>Retraits reçus</span><b>' + usd(A.paid) + '</b></div><div><span>Challenges payés</span><b>' + usd(A.fees) + '</b></div><div><span>Rentabilisé</span><b>' + (be >= 0 ? dayY(xd[be], days[i1]) : 'pas encore') + '</b></div><div><span>Par mois</span><b>' + sUsd(A.net / Math.max(1, len / 21)) + '</b></div></div>';
+      '<div class="hero-k k5"><div><span>Retraits reçus</span><b>' + usd(A.paid) + '</b></div><div><span>Challenges payés</span><b>' + usd(A.fees) + '</b></div><div><span>Au plus bas</span><b class="' + (low < 0 ? 'negh' : '') + '">' + (low < 0 ? usd(low) : '0 $') + '</b></div><div><span>Rentabilisé</span><b>' + (be >= 0 ? dayY(xd[be], days[i1]) : 'pas encore') + '</b></div><div><span>Par mois</span><b>' + sUsd(A.net / Math.max(1, len / 21)) + '</b></div></div>';
 
     // le parcours, étape par étape
     var steps = [], payRun = null, F2 = F;
@@ -875,15 +886,37 @@
     var durs = []; funded.forEach(function (o) { var b = buys.filter(function (x) { return x.t <= o.t; }).pop(); if (b) durs.push(o.t - b.t); });
     var wl = 0, wlT = i0, fd = 0;
     for (q = i0 + 1; q <= i1; q++) { if (R.DLOSS[q] < wl) { wl = R.DLOSS[q]; wlT = q; } if (R.ST[q] === 'f') fd++; }
-    $('m-kpis').innerHTML = '<div class="card-head"><h2>Chiffres clés</h2></div><div class="kpis k4">' +
-      '<div><span>Challenges réussis</span><b>' + funded.length + ' / ' + buys.length + '</b><small>' + kos + ' raté' + (kos > 1 ? 's' : '') + (fburn ? ', ' + pl(fburn, 'compte financé perdu', 'comptes financés perdus') : '') + '</small></div>' +
+    var dayOf = function (t) { return fullDay(days[Math.min(n - 1, t)]); };
+    var perMonthF = fd ? A.paid / (fd / 21) : 0;
+    $('m-kpis').innerHTML = '<div class="card-head"><h2>Chiffres clés</h2></div>' +
+      '<p class="kpi-t">Ton argent</p><div class="kpis k4">' +
+      '<div><span>Trésorerie au plus bas</span><b class="' + (low < 0 ? 'neg' : '') + '">' + (low < 0 ? usd(low) : '0 $') + '</b><small>' + (low < 0 ? dayOf(i0 + lowQ) + ' · ' + pl(lowBuys, 'challenge payé', 'challenges payés') + ', ' + (lowPays ? pl(lowPays, 'retrait') + ' reçu' + (lowPays > 1 ? 's' : '') : 'aucun retrait encore') : 'jamais sous zéro après le 1er achat') + '</small></div>' +
+      '<div><span>Dans le rouge</span><b>' + (red ? durTxt(red) : '—') + '</b><small>' + (red ? 'au plus long, à partir du ' + dayOf(i0 + redA) + (redA + red >= cash.length ? ', toujours en cours' : '') + (redN > 1 ? ' · ' + redN + ' passages sous zéro' : '') : 'trésorerie jamais sous zéro') + '</small></div>' +
+      '<div><span>Premier retrait</span><b>' + (pays.length ? durTxt(pays[0].t - i0) : 'aucun') + '</b><small>' + (pays.length ? 'après le 1er achat · ' + dayOf(pays[0].t) + ', après ' + pl(upTo(buys, pays[0].t), 'challenge') : 'sur la période choisie') + '</small></div>' +
+      '<div><span>Plus longue pause des retraits</span><b>' + (pays.length ? durTxt(wait) : '—') + '</b><small>' + (pays.length ? 'après le premier · du ' + dayOf(waitA) + (waitB === i1 && waitB !== pays[pays.length - 1].t ? ' à la fin de la période' : ' au ' + dayOf(waitB)) : 'aucun retrait') + '</small></div></div>' +
+      '<p class="kpi-t">Les comptes</p><div class="kpis k4">' +
+      '<div><span>Challenges réussis</span><b>' + funded.length + ' / ' + buys.length + '</b><small>' + (kos ? kos + ' raté' + (kos > 1 ? 's' : '') : 'aucun raté') + (fburn ? ', ' + pl(fburn, 'compte financé perdu', 'comptes financés perdus') : '') + '</small></div>' +
+      '<div><span>Comptes perdus d\'affilée</span><b>' + (lostMax || 0) + '</b><small>' + (lostMax > 1 ? 'du ' + dayOf(lostA) + ' au ' + dayOf(lostB) : lostMax ? dayOf(lostA) : 'aucun compte perdu') + '</small></div>' +
       '<div><span>Financé en</span><b>' + (durs.length ? durTxt(median(durs)) : '—') + '</b><small>médiane après l\'achat</small></div>' +
-      '<div><span>Temps en compte financé</span><b>' + durTxt(fd) + '</b><small>sur ' + durTxt(len) + '</small></div>' +
+      '<div><span>Temps en compte financé</span><b>' + (fd ? durTxt(fd) : 'jamais') + '</b><small>sur ' + durTxt(len) + (fd ? ' · ≈ ' + usd(perMonthF) + ' de retraits par mois financé' : '') + '</small></div></div>' +
+      '<p class="kpi-t">Le trading</p><div class="kpis k4">' +
       '<div><span>Retraits</span><b>' + pays.length + '</b><small>' + (pays.length ? 'en moyenne ' + usd(A.paid / pays.length) : 'aucun') + '</small></div>' +
-      '<div><span>Trades fermés</span><b>' + ts.n + '</b><small>' + Math.round(ts.rate * 100) + ' % gagnants</small></div>' +
-      '<div><span>Gain moyen / perte moyenne</span><b>' + sUsd(ts.avgW) + ' / ' + sUsd(ts.avgL) + '</b><small>gains ÷ pertes : ' + (ts.pf ? nf(ts.pf, 2) : '—') + '</small></div>' +
-      '<div><span>Pire journée</span><b class="neg">' + usd(wl) + '</b><small>' + fullDay(days[wlT]) + '</small></div>' +
-      '<div><span>Série perdante max</span><b>' + pl(ts.streak, 'trade') + '</b><small>durée moyenne d\'un trade : ' + pl(Math.round(ts.dur), 'séance') + '</small></div></div>';
+      '<div><span>Trades fermés</span><b>' + ts.n + '</b><small>' + Math.round(ts.rate * 100) + ' % gagnants · ' + pl(Math.round(ts.dur), 'séance') + ' en moyenne</small></div>' +
+      '<div><span>Gain moyen / perte moyenne</span><b>' + sUsd(ts.avgW) + ' / ' + sUsd(ts.avgL) + '</b><small>gains ÷ pertes : ' + (ts.pf ? nf(ts.pf, 2) : '—') + ' · série perdante max ' + pl(ts.streak, 'trade') + '</small></div>' +
+      '<div><span>Pire journée</span><b class="neg">' + usd(wl) + '</b><small>' + fullDay(days[wlT]) + '</small></div></div>';
+
+    // ta trésorerie, soir après soir
+    var cashV = cash.slice(0, len), cmarks = [];
+    pays.forEach(function (e) { var jx = e.t - i0; if (jx >= 0 && jx < len) cmarks.push({ i: jx, v: cashV[jx], col: 'var(--good)', r: 3 }); });
+    buys.forEach(function (e) { var jx = e.t - i0; if (jx >= 0 && jx < len) cmarks.push({ i: jx, v: cashV[jx], col: 'var(--acc)', r: 3 }); });
+    if (low < 0) cmarks.push({ i: lowQ, v: low, col: 'var(--crit)' });   // dessiné en dernier, par-dessus l'achat du même soir
+    $('m-cash').innerHTML = '<div class="card-head"><h2>Ta trésorerie</h2><span class="small">retraits reçus moins challenges payés, soir après soir</span></div><div class="chart" id="m-cchart"></div>' +
+      G.legend([['var(--acc)', 'trésorerie', 'ln2'], ['var(--acc)', 'challenge acheté', 'dot'], ['var(--good)', 'retrait', 'dot'], ['var(--crit)', 'au plus bas', 'dot']]) +
+      '<p class="muted">Ce que tu as réellement sorti de ta poche ou reçu à chaque date. ' + (low < 0 ? 'Pour suivre cette période jusqu\'au bout, il fallait pouvoir avancer ' + usd(-low) + '.' : '') + (A.rest > 0 ? ' Gain du compte financé pas encore retiré à la fin : ' + usd(A.rest) + ' (compté dans le net).' : '') + '</p>';
+    G.plot($('m-cchart'), function (el) {
+      G.lineChart(el, { x: xd, ys: [{ v: cashV, col: 'var(--acc)', w: 2, area: 'var(--acc-soft)' }], h: 200, pl: 58, zero: true, marks: cmarks, label: 'Trésorerie',
+        tip: function (i) { return '<b>' + fullDay(xd[i]) + '</b><br>Trésorerie ' + sUsd(cashV[i]) + (evAt[i] ? '<br>' + evAt[i].map(evTxt).filter(Boolean).join('<br>') : ''); } });
+    });
 
     // les trades
     $('m-trades').innerHTML = '<div class="card-head"><h2>Tous les trades</h2><span class="small">' + pl(trs.length, 'trade') + (ts.open ? ', dont ' + ts.open + ' en cours' : '') + '</span></div>' + tradeTable('sim', trs, days) +
